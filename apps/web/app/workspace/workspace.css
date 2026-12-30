@@ -160,3 +160,34 @@
   font: inherit;
   color: inherit;
 }
+.work .renewal-reminder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 20px;
+  margin-bottom: 16px;
+  border-inline-start: 3px solid #aa6600;
+  background: #fffbf2;
+}
+.work .renewal-reminder p {
+  margin: 4px 0 0;
+}
+.work .renewal-forecast {
+  display: grid;
+  gap: 10px;
+  margin-block: 14px;
+}
+.work .renewal-forecast dd {
+  margin: 4px 0 0;
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+.work .renewal-row .status {
+  display: inline-flex;
+  width: fit-content;
+  margin-top: 4px;
+}
+.work .past-renewals {
+  margin-top: 12px;
+}
