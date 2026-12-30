@@ -38,31 +38,50 @@ export function attributedCredit(
   history: any,
   ledger: any,
 ) {
-  if (
-    history.stale ||
-    ledger.stale ||
-    !Array.isArray(history.data) ||
-    !Array.isArray(ledger.data)
-  )
-    return null;
-  const rows = history.data.filter(
-    (x: any) =>
-      x.payment_id === paymentId &&
-      x.status === "success" &&
-      x.type === "topup",
+  return creditEvidence(paymentId, cardId, history, ledger).creditedCents;
+}
+
+export function creditEvidence(
+  paymentId: string,
+  cardId: string,
+  history: any,
+  ledger: any,
+) {
+  const rows = !history.stale && Array.isArray(history.data)
+    ? history.data.filter(
+        (x: any) =>
+          x?.payment_id === paymentId &&
+          x.status === "success" &&
+          x.type === "topup",
+      )
+    : [];
+  const entries = !ledger.stale && Array.isArray(ledger.data)
+    ? ledger.data.filter(
+        (x: any) =>
+          x?.payment_id === paymentId &&
+          x.card_id === cardId &&
+          x.status === "done" &&
+          x.type === "card_topup",
+      )
+    : [];
+  const result = (feed: any, count: number, wrongCard = false) => {
+    if (feed.stale) return "stale";
+    if (!Array.isArray(feed.data) || feed.data.includes(null)) return "unavailable";
+    if (!count) return "missing";
+    if (count > 1) return "ambiguous";
+    return wrongCard ? "wrongCard" : "matched";
+  };
+  const historyMatch = result(
+    history,
+    rows.length,
+    rows[0]?.card_id != null && rows[0].card_id !== cardId,
   );
-  const entries = ledger.data.filter(
-    (x: any) =>
-      x.payment_id === paymentId &&
-      x.card_id === cardId &&
-      x.status === "done" &&
-      x.type === "card_topup",
-  );
-  if (
-    rows.length !== 1 ||
-    entries.length !== 1 ||
-    (rows[0].card_id != null && rows[0].card_id !== cardId)
-  )
-    return null;
-  return units(rows[0].amount_usd);
+  const ledgerMatch = result(ledger, entries.length);
+  return {
+    history: historyMatch,
+    ledger: ledgerMatch,
+    creditedCents: historyMatch === "matched" && ledgerMatch === "matched"
+      ? units(rows[0].amount_usd)
+      : null,
+  };
 }
