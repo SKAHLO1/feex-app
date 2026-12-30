@@ -93,14 +93,13 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
   assert c.get_by_text('Demo funded',exact=True).count()==0
   with c.expect_download() as dl:click(c,'Download demo journal')
   assert dl.value.path().read_text().count('Customer payable,Demo clearing,10250')==1
-  check(a)
+  check(a);a.close()
   print('PASS reviewer, independent demo approval, journal reversal and SSE')
-  click(c,'Renewals');c.fill('[name=name]','GitHub');c.fill('[name=amount]','16');c.fill('[name=date]','2027-01-22');click(c,'Add renewal');see(c,'$84.00')
-  with c.expect_download() as dl:click(c,'Export calendar')
-  assert 'SUMMARY:GitHub renewal ($16.00)' in dl.value.path().read_text()
   assert r.request.get(url+'/api/v1/workspace/renewals.ics').status==403
   assert r.request.get(url+'/api/v1/workspace/receipts').status==403
-  click(c,'Remove')
+  assert 'renewals' not in r.request.get(url+'/api/v1/workspace/state').json()
+  assert cmd(r,{'action':'issue'},str(uuid.uuid4())).status==403
+  r.close()
   click(c,'Developer');click(c,'Create key');c.wait_for_selector('output:not(:empty)')
   headers={'Authorization':'Bearer '+c.inner_text('output')}
   endpoint=url+'/api/v1/workspace/payments'
@@ -109,8 +108,7 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
   click(c,'Revoke key');c.wait_for_selector('output:empty',state='attached')
   assert agent.get(endpoint,headers=headers).status==401
   assert c.request.get(endpoint,headers=headers).status==401
-  print('PASS renewal forecast and API key revocation')
-  assert cmd(r,{'action':'issue'},str(uuid.uuid4())).status==403
+  print('PASS API key revocation')
   key=str(uuid.uuid4())
   nonce=cmd(c,{'action':'challenge'},key).json()['challenge']
   assert cmd(c,{'action':'challenge'},key).json()['repeat']
@@ -127,6 +125,34 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
   b=pw.chromium.launch(executable_path=os.getenv('CHROME'),args=['--disable-gpu'])
   c=login(keys[0],390);see(c,'Recovery · Closed in demo');check(c)
   print('PASS persisted across restart, desktop and mobile')
+  from datetime import datetime, timedelta, timezone
+  today=datetime.now(timezone.utc).date()
+  def add_renewal(name, amount, date):
+   c.fill('[name=name]',name)
+   c.fill('[name=amount]',amount)
+   c.fill('[name=date]',date.isoformat())
+   click(c,'Add renewal')
+   if date>=today:
+    c.get_by_role('button',name=f'Remove {name} renewal').wait_for()
+   else:
+    see(c,'Past renewals (1)')
+  click(c,'Renewals');see(c,'No upcoming renewals.')
+  add_renewal('GitHub','16',today);see(c,'Due today');see(c,'$84.00')
+  add_renewal('Storage','5',today+timedelta(days=7));see(c,'Due within 7 days');see(c,'$79.00')
+  add_renewal('Hosting','10',today+timedelta(days=8));see(c,'$69.00')
+  add_renewal('Old plan','90',today-timedelta(days=1));see(c,'$69.00')
+  click(c,'Past renewals (1)');see(c,'Old plan');check(c)
+  click(c,'Payments');see(c,'Renewals due soon')
+  assert 'GitHub' in c.get_by_role('complementary',name='Renewal reminders').inner_text()
+  check(c)
+  click(c,'View renewals');see(c,'Upcoming renewals')
+  with c.expect_download() as dl:click(c,'Export calendar')
+  assert 'SUMMARY:GitHub renewal ($16.00)' in dl.value.path().read_text()
+  c.get_by_role('button',name='Remove GitHub renewal').click();see(c,'$85.00')
+  c.get_by_role('button',name='Remove Storage renewal').click();see(c,'$90.00')
+  click(c,'Payments')
+  assert c.get_by_text('Renewals due soon',exact=True).count()==0
+  print('PASS renewal reminders, removal, calendar export and forecast')
   for tab in ('Payments','Cases','Renewals','Wallet','Developer'):
    click(c,tab); c.get_by_role('heading',name=tab,exact=True).wait_for()
    for width in (320,390,768,1280):
