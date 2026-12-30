@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env --import tsx apps/api/server.ts --sandbox-workspace --dev",
     "test:transfer": "node --env-file=.env --import tsx tests/simulate-transfer.ts",
-    "build": "next build apps/web --webpack",
+    "build": "npm --prefix apps/web run build",
     "start": "node --env-file-if-exists=.env --import tsx apps/api/server.ts",
     "test": "node --import tsx --test tests/*.test.ts",
     "test:sandbox": "node --env-file-if-exists=.env --import tsx tests/sandbox.ts",
