@@ -13,6 +13,7 @@ test("Firebase session and Vibed sandbox lifecycle with mocked provider response
   Object.assign(process.env, {
     FIREBASE_PROJECT_ID: "feex-test",
     FIREBASE_WEB_API_KEY: "mock",
+    FEEX_GOOGLE_SIGN_IN: "true",
     VIBED_API_KEY: "vbd_test_mock",
     VIBED_SANDBOX_ACCOUNT: "mock",
   });
@@ -157,6 +158,13 @@ test("Firebase session and Vibed sandbox lifecycle with mocked provider response
   assert.equal((await request("state")).status, 401);
   t.mock.method(getAuth(app), "verifyIdToken", async (token: string) => ({
     uid: token,
+    ...(token.startsWith("google-")
+      ? {
+          firebase: { sign_in_provider: "google.com" },
+          email_verified: token !== "google-unverified",
+          auth_time: Math.floor(Date.now() / 1000),
+        }
+      : {}),
     ...(token.startsWith("review")
       ? {
           feexReviewFor: "a@example.com",
@@ -245,9 +253,17 @@ test("Firebase session and Vibed sandbox lifecycle with mocked provider response
   assert.equal((await state()).payments[0].caseState, "Credit verified");
   assert.equal((await state()).payments[0].status, "Sandbox funded");
   await act("closeDemo", { id }, 403);
-  assert.equal(await login("b@example.com"), 200);
-  assert.deepEqual(await receipts(), []);
+  await request("logout", {});
+  assert.equal((await request("state")).status, 401);
+  const googleLogin = (googleIdToken: string) =>
+    request("login", { googleIdToken });
+  for (const invalid of ["a@example.com", "google-unverified"])
+    assert.equal((await googleLogin(invalid)).status, 401);
+  const googleSession = await googleLogin("google-tester");
+  assert.equal(googleSession.status, 200);
+  cookie = googleSession.headers.get("set-cookie")?.split(";")[0] ?? "";
   assert.deepEqual((await state()).payments, []);
+  assert.deepEqual(await receipts(), []);
   await act("refresh", { id }, 409);
   await request("logout", {});
   assert.equal((await request("state")).status, 401);
