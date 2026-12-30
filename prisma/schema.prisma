@@ -1,0 +1,22 @@
+generator client {
+  provider = "prisma-client"
+  output = "../generated/prisma"
+}
+datasource db {
+  provider = "postgresql"
+}
+model Workspace {
+  id String @id
+  version Int @default(0)
+  state Json
+  @@map("workspace")
+}
+model Event {
+  id String @id
+  owner String
+  kind String
+  payload Json
+  created DateTime @default(now()) @db.Timestamptz
+  @@index([owner])
+  @@map("activity")
+}
