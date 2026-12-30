@@ -1,0 +1,104 @@
+.work fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.work article {
+  border-bottom: var(--line);
+  padding: 20px 0;
+}
+.work [role="alert"] {
+  color: #983219;
+}
+.work .plastic {
+  margin-bottom: 24px;
+}
+.work .split > div {
+  min-width: 0;
+}
+.work form {
+  max-width: 450px;
+}
+.work {
+  overflow-wrap: anywhere;
+}
+.work nav a {
+  font-size: 14px;
+}
+.work h1 {
+  margin: 10px 0 18px;
+}
+.work dd {
+  white-space: nowrap;
+}
+.work .recovery {
+  margin: 18px 0 0;
+  padding: 18px;
+  border-radius: 14px;
+  background: #f1f5ff;
+  color: #183163;
+}
+.work .recovery p {
+  margin: 10px 0;
+  line-height: 1.5;
+}
+.work .wallet-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  max-width: 1100px;
+  gap: clamp(28px, 5vw, 70px);
+  margin-top: 24px;
+}
+.wallet-layout h3 {
+  font-size: 19px;
+  margin-bottom: 10px;
+}
+.wallet-layout strong {
+  font-size: 13px;
+  letter-spacing: 0;
+  font-weight: 600;
+  margin-top: 20px;
+}
+.wallet-layout strong + p {
+  font:
+    13px/1.6 ui-monospace,
+    Consolas,
+    monospace;
+  margin: 4px 0 12px;
+  color: #445674;
+}
+.wallet-layout p {
+  font-size: 14px;
+  color: #53667f;
+}
+.wallet-layout .receipt {
+  padding: 24px;
+  border: 1px solid #dce4ee;
+  border-radius: 12px;
+  box-shadow: 0 2px 5px #13376108;
+}
+.receipt .verified {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #116448;
+  font-weight: 600;
+  margin: 18px 0 8px;
+}
+.wallet-layout .verified svg {
+  background: #d8f7ec;
+  border-radius: 50%;
+  padding: 1px;
+}
+@media (max-width: 740px) {
+  .wallet-layout .receipt {
+    margin-top: 28px;
+    padding: 18px;
+  }
+}
+@media (max-width: 420px) {
+  .work nav div a {
+    font-size: 12px;
+  }
+}
