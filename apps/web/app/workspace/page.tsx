@@ -5,6 +5,7 @@ import "./workspace.css";
 import { Brand } from "../Brand";
 import { googleSignIn } from "./googleSignIn";
 import { PaymentEvidence, type PaymentEvidenceData } from "./PaymentEvidence";
+import { RenewalReminder, UpcomingRenewals } from "./UpcomingRenewals";
 const activityNames: Record<string, string> = {
   issue: "Card created",
   freeze: "Card frozen",
@@ -137,25 +138,29 @@ export default function Workspace() {
   }, []);
   useEffect(() => {
     if (!state) return;
-    if (config?.hosted) {
-      const poll = () => {
-        if (document.visibilityState === "visible")
+    const poll = () => {
+      const renewalDay = state.renewals?.today;
+      const dayChanged = renewalDay && renewalDay !== new Date().toISOString().slice(0, 10);
+      if (document.visibilityState === "visible" && (config?.hosted || dayChanged))
           refresh().catch((e) => {
             if (e.message === "Please sign in again.") set(null);
             else alert(e.message);
           });
-      };
-      const timer = setInterval(poll, 30000);
-      document.addEventListener("visibilitychange", poll);
-      return () => {
-        clearInterval(timer);
-        document.removeEventListener("visibilitychange", poll);
-      };
-    }
+    };
+    const timer = setInterval(poll, 30000);
+    document.addEventListener("visibilitychange", poll);
+    const cleanup = () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
+    if (config?.hosted) return cleanup;
     const es = new EventSource(base + "events");
     es.onmessage = () => refresh().catch(() => set(null));
-    return () => es.close();
-  }, [!!state, config?.hosted]);
+    return () => {
+      cleanup();
+      es.close();
+    };
+  }, [!!state, config?.hosted, state?.renewals?.today]);
   async function run(fn: () => Promise<any>) {
     if (current.current) return;
     current.current = true;
@@ -315,6 +320,9 @@ export default function Workspace() {
           {op ? (state.approver ? "Demo approvals" : "Recovery queue") : tab}
         </h1>
         <p role="alert">{error}</p>
+        {!op && tab !== "Renewals" && state.renewals && (
+          <RenewalReminder schedule={state.renewals} />
+        )}
         <fieldset disabled={busy} aria-busy={busy}>
           {(op || tab === "Payments" || tab === "Cases") && (
             <div
@@ -567,44 +575,14 @@ export default function Workspace() {
           )}
           {!op && tab === "Renewals" && (
             <div className="split equal renewals">
-              <div className="panel">
-                <h3>Balance after listed renewals</h3>
-                <h2>
-                  {usd(
-                    state.balance -
-                      state.subscriptions.reduce(
-                        (n: number, s: any) => n + s.amount,
-                        0,
-                      ),
-                  )}
-                </h2>
-                {!state.subscriptions.length && (
-                  <p>
-                    No renewals listed. Add a service to see how it affects your
-                    balance.
-                  </p>
-                )}
-                {[...state.subscriptions]
-                  .sort((a, b) => a.date.localeCompare(b.date))
-                  .map((s: any) => (
-                    <div key={s.id} className="row">
-                      <div>
-                        {s.name}
-                        <small>{s.date}</small>
-                      </div>
-                      <b>{usd(s.amount)}</b>
-                      <button onClick={action("remove", { id: s.id })}>
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                {state.subscriptions.length > 0 && (
-                  <a className="action-link" href={base + "renewals.ics"}>
-                    <ActionIcon name="download" />
-                    Export calendar
-                  </a>
-                )}
-              </div>
+              {state.renewals && (
+                <UpcomingRenewals
+                  schedule={state.renewals}
+                  balance={state.balance}
+                  calendar={base + "renewals.ics"}
+                  remove={(id) => action("remove", { id })()}
+                />
+              )}
               <div className="panel">
                 <h3>New renewal</h3>
                 <p>
@@ -636,7 +614,7 @@ export default function Workspace() {
                     />
                   </label>
                   <label>
-                    Next renewal
+                    Renewal date
                     <input name="date" type="date" required />
                   </label>
                   <button className="cta">
