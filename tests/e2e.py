@@ -54,6 +54,20 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
   proposal={'action':'proposeReturn','id':short['id']}
   assert cmd(r,proposal,str(uuid.uuid4())).status==409
   click(r,'Start review');see(c,'Recovery · Investigating');check(r)
+  click(r,'Payment evidence');see(r,'Payment quote created');see(r,'Review started')
+  r.get_by_label('Add a reviewer note').fill('Compare the received and quoted amounts.')
+  click(r,'Save note');see(r,'Compare the received and quoted amounts.')
+  r.reload();see(r,'Recovery · Investigating')
+  click(r,'Payment evidence');see(r,'Compare the received and quoted amounts.')
+  note_cmd={'action':'reviewNote','id':short['id'],'note':'Keep as reviewer-only evidence.'}
+  note_key=str(uuid.uuid4())
+  assert cmd(r,note_cmd,note_key).status==200
+  assert cmd(r,note_cmd,note_key).json()=={'repeat':True}
+  evidence_url=url+'/api/v1/workspace/payments/'+short['id']+'/evidence'
+  assert len(r.request.get(evidence_url).json()['notes'])==2
+  assert c.request.get(evidence_url).json()['notes']==[]
+  assert cmd(c,note_cmd,str(uuid.uuid4())).status==403
+  check(r)
   assert cmd(c,proposal,str(uuid.uuid4())).status==403
   assert cmd(r,{**proposal,'amount':999},str(uuid.uuid4())).status==400
   click(r,'Propose return of 102.50 USDC');see(c,'Recovery · Awaiting approval')
@@ -63,6 +77,7 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
   assert summary['paymentId']==short['id'] and summary['mode']=='DEMO_FIXTURE'
   assert summary['returnProposal']['amountAtomic']==summary['receivedUsdcAtomic']==102500000
   assert summary['caseState']=='Awaiting approval' and summary['status']=='Short payment'
+  assert 'notes' not in summary
   check(r)
   print('PASS proposal permissions, amount, state transitions and export')
   a=login(keys[2],390)
@@ -70,6 +85,8 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
   assert cmd(c,close,str(uuid.uuid4())).status==403
   assert cmd(r,close,str(uuid.uuid4())).status==403
   assert cmd(a,proposal,str(uuid.uuid4())).status==403
+  assert cmd(a,note_cmd,str(uuid.uuid4())).status==403
+  assert a.request.get(evidence_url).json()['notes']==[]
   click(a,'Approve simulated return');see(c,'Recovery · Closed in demo')
   assert cmd(a,close,str(uuid.uuid4())).status==409
   click(c,'Cases');see(c,'Recovery · Closed in demo')
