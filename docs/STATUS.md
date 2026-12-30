@@ -6,7 +6,7 @@
 | Identity | Local test roles, email and optional Google sign-in through Firebase, expiring sessions in PostgreSQL, scoped reviewer claim, wallet ownership challenge | Hosted two-account Google smoke test, production tenant memberships, MFA, production approval roles |
 | Database | PGlite or optional PostgreSQL pool with transactions, bound SQL, atomic workspace revisions, activity and alert rows | Prisma schema sketch only. Full Prisma client, migrations, managed DB, row policies and immutable double-entry accounting remain pending |
 | Cards | Fixture issuance, freezing, top-ups, underpayment, sandbox request adapter with pending issuance and status refresh, hosted signed test ping | Hosted payment callback and retry verification, delayed activation and account-specific credit references |
-| Payments | Passport summaries, evidence checks, case review, demo proposals and simulated closure by a separate role, JSON case summaries, CSV journal, saved Devnet receipts | Hosted independent approval, provider evidence for sandbox credit |
+| Payments | Passport summaries, payment evidence timelines, private reviewer notes, demo proposals and simulated closure by a separate role, JSON case summaries, CSV journal, saved Devnet receipts | Case filters, hosted independent approval, provider evidence for sandbox credit |
 | Renewals | Forecast and calendar export with one all-day event per renewal | Scheduled reminders |
 | Notifications | SSE, local DB polling, optional Redis/BullMQ, SMTP adapter | Hosted worker, retry monitoring, verified email, recurring reminders and multitenant recipient settings |
 | Developer | Scoped one-hour read key, revocation, SDK list/get | SDK write/reconcile methods, full OpenAPI and external pilot |
@@ -20,7 +20,7 @@ Provider fields used to correlate an explicit payment ID on both card and ledger
 
 ## Next sandbox milestones
 
-1. **Payment evidence timeline and review tools.** Show which provider records have arrived and which reference is missing. Keep payment credit pending until the provider returns a matching payment ID. Add reviewer notes and case filters to the existing workflow.
+1. **Case filters.** Help reviewers find cases by status or evidence outcome. Payment evidence and private notes are available under each Payment Passport. The timeline shows the quote and up to 50 recent logged events. A provider check can show which card-history or ledger reference is missing. Earlier activity may only have the verdict. Reviewers assigned to the customer can read and append notes; customer exports exclude them.
 2. **Renewal reminders.** Start with an upcoming-renewals view and in-app reminders while a user is signed in. Calendar export already provides a reminder path while Render is asleep.
 3. **Hosted reliability.** Run the smoke checks against the canonical domains, verify signed sandbox callbacks and retries, and rehearse recovery on an isolated Neon branch within the Free plan limits.
 4. **Developer onboarding.** Document the existing read-only API and offer a copyable test request. Defer write access until reconciliation, permissions and audit workflows are verified.
