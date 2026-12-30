@@ -1,0 +1,132 @@
+/* App controls share a baseline regardless of surrounding page typography. */
+.cta {
+  display: inline-flex;
+  align-items: center;
+}
+:is(.work, main.detail) :is(button, .action-link) {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  gap: 8px;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 9px 15px;
+  margin: 8px 8px 0 0;
+  border: 1px solid #ccd5e1;
+  border-radius: 7px;
+  background: #fff;
+  color: #243957;
+  box-shadow:
+    0 1px 2px #0f284510,
+    inset 0 -1px 0 #0f284507;
+  font:
+    600 14px/20px -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Arial,
+    sans-serif;
+  letter-spacing: -0.01em;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition:
+    background-color 0.14s,
+    box-shadow 0.14s,
+    border-color 0.14s;
+}
+:is(.work, main.detail) :is(button, .action-link):not(:disabled):hover {
+  color: #102749;
+  background-color: #f6f9fc;
+  border-color: #adbbce;
+  box-shadow: 0 2px 4px #1d335515;
+}
+:is(.work, main.detail) button.cta {
+  background: linear-gradient(#ffffff0d, transparent) #2255d8;
+  color: white;
+  border-color: #1d4bc5;
+  box-shadow:
+    0 2px 4px #1846b426,
+    inset 0 1px 0 #ffffff30;
+}
+:is(.work, main.detail) button.cta:not(:disabled):hover {
+  background-color: #1846c0;
+  color: white;
+  border-color: #153eaa;
+  box-shadow:
+    0 3px 7px #143fa12e,
+    inset 0 1px 0 #ffffff26;
+}
+:is(.work, main.detail) :is(button, .action-link):not(:disabled):active {
+  box-shadow: inset 0 2px 4px #0f234529;
+}
+:is(.work, main.detail) :is(button, .action-link):focus-visible {
+  outline: 3px solid #638eff;
+  outline-offset: 3px;
+}
+:is(.work, main.detail) button:disabled {
+  color: #63738a;
+  background: #eff3f8;
+  border-color: #dde4ed;
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+}
+.work fieldset[aria-busy="true"] button {
+  cursor: progress;
+}
+.work svg.action-icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2;
+}
+.work nav > button:last-child {
+  margin: 0 0 0 auto;
+  min-height: 34px;
+  padding: 6px 11px;
+  font-size: 13px;
+}
+:is(.work, main.detail) label {
+  color: #243957;
+  font-size: 14px;
+  font-weight: 600;
+  margin-top: 18px;
+}
+:is(.work, main.detail) input {
+  display: block;
+  padding: 10px 12px;
+  margin: 6px 0 8px;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 400;
+  border: 1px solid #c6d1e0;
+  color: #122643;
+  border-radius: 7px;
+  box-shadow: 0 1px 2px #172c4e0a;
+}
+:is(.work, main.detail) input:focus {
+  outline: none;
+  border-color: #426fdf;
+  box-shadow: 0 0 0 3px #245bdf24;
+}
+:is(.work, main.detail) form button:last-child {
+  margin-right: 0;
+}
+@media (max-width: 740px), (pointer: coarse) {
+  :is(.work, main.detail) :is(button, .action-link) {
+    min-height: 44px;
+  }
+}
+@media (max-width: 540px) {
+  :is(.work, main.detail) form button.cta {
+    width: 100%;
+    margin-right: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.work, main.detail) :is(button, .action-link) {
+    transition: none;
+  }
+}
