@@ -4,6 +4,7 @@ import { DevnetTransfer } from "./DevnetTransfer";
 import "./workspace.css";
 import { Brand } from "../Brand";
 import { googleSignIn } from "./googleSignIn";
+import { PaymentEvidence, type PaymentEvidenceData } from "./PaymentEvidence";
 const activityNames: Record<string, string> = {
   issue: "Card created",
   freeze: "Card frozen",
@@ -104,6 +105,8 @@ async function call(
     );
   return x;
 }
+const loadEvidence = (id: string): Promise<PaymentEvidenceData> =>
+  call("payments/" + id + "/evidence");
 export default function Workspace() {
   const [config, configure] = useState<any>(),
     [state, set] = useState<any>(),
@@ -171,16 +174,17 @@ export default function Workspace() {
     action: string,
     data: any = {},
     version = state.version,
+    privateKey?: string,
   ) {
     const body = { action, ...data },
-      id = "operation:" + JSON.stringify([version, body]);
-    const unique = sessionStorage.getItem(id) || crypto.randomUUID();
-    sessionStorage.setItem(id, unique);
+      id = privateKey ? undefined : "operation:" + JSON.stringify([version, body]);
+    const unique = privateKey || (id && sessionStorage.getItem(id)) || crypto.randomUUID();
+    if (id) sessionStorage.setItem(id, unique);
     const result = await call("command", body, {
       "Idempotency-Key": unique,
       "If-Match": String(version),
     });
-    sessionStorage.removeItem(id);
+    if (id) sessionStorage.removeItem(id);
     await refresh();
     return result;
   }
@@ -542,6 +546,20 @@ export default function Workspace() {
                         </button>
                       </div>
                     )}
+                    <PaymentEvidence
+                      id={p.id}
+                      version={state.version}
+                      busy={busy}
+                      load={loadEvidence}
+                      saveNote={async (note, key) => {
+                        let saved = false;
+                        await run(async () => {
+                          await command("reviewNote", { id: p.id, note }, state.version, key);
+                          saved = true;
+                        });
+                        return saved;
+                      }}
+                    />
                   </article>
                 ))}
               </div>
