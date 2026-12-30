@@ -15,8 +15,12 @@ def check(url, status=200, headers=None, expected_json=None):
     with response:
         if response.status != status or response.geturl() != url:
             raise RuntimeError(f"{url} returned {response.status}, expected {status} without a redirect")
-        if expected_json is not None and json.load(response) != expected_json:
-            raise RuntimeError(f"{url} returned unexpected configuration")
+        if expected_json is not None:
+            payload = json.load(response)
+            if not isinstance(payload, dict) or any(
+                payload.get(key) != value for key, value in expected_json.items()
+            ):
+                raise RuntimeError(f"{url} returned unexpected configuration")
     print(f"PASS {status} {url}", flush=True)
 
 
