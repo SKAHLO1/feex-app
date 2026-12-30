@@ -1,0 +1,596 @@
+/* Shared product, workspace and demo surfaces. */
+body {
+  --ink: #102a49;
+  --muted: #53677e;
+  --blue: #2255d8;
+  --r: var(--blue);
+  --border: #dfe6ef;
+  --line: 1px solid var(--border);
+  --surface: #f6f8fc;
+  --shadow: 0 2px 4px #15365706, 0 1px 2px #15365706;
+  color: var(--ink);
+  font:
+    15px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+body:has(.dashboard),
+body.example:has(section:not(#home):target) {
+  background: var(--surface);
+}
+small,
+p,
+dt {
+  color: var(--muted);
+}
+h1,
+h2,
+h3,
+strong {
+  color: inherit;
+}
+nav,
+.sky .bar {
+  height: 68px;
+  gap: 4vw;
+  background: white;
+  border-bottom: var(--line);
+}
+nav,
+.sky .bar,
+.work main.dashboard,
+.example section:not(#home) main:not(.detail) {
+  width: 100%;
+  max-width: none;
+  margin: 0 auto;
+  padding-inline: max(5vw, (100vw - 1140px)/2);
+}
+nav a,
+.sky .bar > div a {
+  height: 68px;
+  font-weight: 550;
+  font-size: 14px;
+  color: #40556f;
+}
+nav a.active,
+nav a:hover,
+.sky .bar a:not(.cta):hover {
+  color: var(--blue);
+}
+nav > a,
+.brand,
+.sky .bar > a:first-child {
+  color: var(--ink);
+}
+nav div {
+  gap: clamp(16px, 2.4vw, 36px);
+}
+nav strong,
+.brand strong,
+.sky .bar strong,
+footer strong {
+  font-size: 25px;
+  letter-spacing: -1.1px;
+  gap: 6px;
+}
+nav strong svg,
+.brand strong svg,
+.sky .bar strong svg,
+footer strong svg {
+  height: 24px;
+  width: 24px;
+}
+nav small {
+  color: #82520b;
+  font-size: 12px;
+}
+nav small:before {
+  background: #de8609;
+}
+.sky .cta,
+.coins .cta,
+.example main a.cta,
+.example #A main header a.cta {
+  background: linear-gradient(#ffffff0d, transparent) var(--blue);
+  border: 1px solid #1d4bc5;
+  border-radius: 7px;
+  color: white;
+  box-shadow:
+    0 2px 4px #1846b426,
+    inset 0 1px 0 #ffffff30;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-size: 14px;
+  line-height: 20px;
+  min-height: 40px;
+  padding: 9px 16px;
+  gap: 8px;
+}
+.sky .cta:hover,
+.coins .cta:hover,
+.example main a.cta:hover,
+.example #A main header a.cta:hover {
+  background-color: #1944bc;
+  box-shadow: 0 3px 8px #1846b435;
+}
+.cta svg,
+.more svg {
+  width: 16px;
+  height: 16px;
+}
+.sky::before {
+  background-image:
+    linear-gradient(white 0%, #ffffff59 22%, #ffffff4d 72%, white 100%),
+    radial-gradient(ellipse 48% 57% at 50% 36%, #fff 8%, #f3f9ffb3 58%, transparent 100%),
+    url(/sky.webp);
+  background-size: cover;
+}
+.sky .intro {
+  margin: clamp(42px, 5vw, 76px) auto 46px;
+}
+.preview-label,
+.environment,
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 18px;
+  color: #2355bf;
+  background: #e8f0ff;
+  padding: 4px 9px;
+  letter-spacing: 0;
+}
+.preview-label {
+  margin-bottom: 16px;
+  background: #f4f8ff;
+  border: 1px solid #d1e2fc;
+}
+.environment:before,
+.preview-label:before,
+.status:before,
+.event:before {
+  content: "";
+  display: inline-block;
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  flex: none;
+}
+.sky .intro h1 {
+  font-size: clamp(44px, 5.8vw, 82px);
+  letter-spacing: -0.06em;
+  line-height: 1.055;
+}
+.sky .intro i,
+.coins i {
+  font: inherit;
+  color: var(--blue);
+  letter-spacing: inherit;
+}
+.sky .intro .cta {
+  padding: 12px 19px;
+  font-size: 15px;
+}
+.sky .intro p {
+  font-size: 17px;
+  margin: 20px auto 24px;
+  color: #38516e;
+}
+.sky .ticket {
+  border-radius: 16px;
+  box-shadow:
+    0 18px 55px #16386e12,
+    0 3px 10px #17386209;
+}
+.sky .track .wait em {
+  color: #586e89;
+}
+.sky .switch {
+  border-radius: 8px;
+  padding: 4px;
+}
+.sky .switch button {
+  border-radius: 6px;
+  font-weight: 600;
+}
+.sky .switch button:hover {
+  color: var(--blue);
+}
+.sky .switch button[aria-pressed="true"] {
+  border-radius: 5px;
+}
+.sky:before {
+  opacity: 0.63;
+}
+.learn h2,
+.coins h2 {
+  color: var(--ink);
+}
+body:has(main.gate) {
+  display: flow-root;
+  background:
+    radial-gradient(ellipse 80% 65% at 25% -10%, #d7ebff, transparent),
+    radial-gradient(ellipse 62% 58% at 95% 0, #e6e4ff, transparent),
+    var(--surface);
+}
+.panel,
+main.gate,
+.example section:not(#home) main.detail,
+.example section:not(#home) .split > div,
+.example aside {
+  background: white;
+  box-shadow: var(--shadow);
+  border: var(--line);
+  border-radius: 14px;
+  padding: 26px;
+  min-width: 0;
+}
+main.detail.gate,
+.example section:not(#home) main.detail {
+  width: min(500px, 92%);
+  margin: clamp(36px, 10vh, 110px) auto;
+  padding: clamp(24px, 4vw, 40px);
+  box-shadow:
+    0 14px 44px #1337650e,
+    0 2px 6px #13376509;
+}
+.gate .brand {
+  width: fit-content;
+  margin-bottom: 32px;
+}
+main.gate h1 {
+  font-size: 26px;
+  letter-spacing: -0.9px;
+}
+main.gate form {
+  margin-top: 24px;
+}
+main.gate form button.cta {
+  width: 100%;
+}
+.result:not(:empty),
+.work [role="alert"]:not(:empty) {
+  border-radius: 8px;
+  background: #ebf1ff;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+.work [role="alert"]:not(:empty) {
+  background: #fff2ee;
+  color: #993c27;
+}
+.work [role="alert"]:empty,
+.work output:empty {
+  margin: 0;
+}
+.work .dashboard {
+  padding-block: 34px 64px;
+}
+.work .dashboard h1 {
+  font-size: 32px;
+  line-height: 1.2;
+  margin: 12px 0 0;
+}
+.work .dashboard .split,
+.example section .split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  margin-top: 26px;
+  align-items: start;
+  max-width: none;
+}
+.work .dashboard .payments-grid {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+.work .dashboard .cases-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+.panel h3:first-child,
+.panel .activity h3,
+.example .split h3:first-child,
+.passport-list > h3:first-child {
+  font-size: 17px;
+  line-height: 24px;
+  margin: 0 0 12px;
+  letter-spacing: -0.45px;
+}
+.panel p,
+.example main p {
+  font-size: 14px;
+}
+.panel + .panel {
+  margin-top: 18px;
+}
+.split > .panel + .panel {
+  margin-top: 0;
+}
+.panel.card-panel {
+  padding: 22px;
+}
+.card-panel .plastic,
+.example .plastic,
+.sky .mini {
+  color: white;
+  background:
+    repeating-radial-gradient(
+      ellipse 84% 100% at 109% 125%,
+      transparent 0 5px,
+      #bde7ff44 5px 6px,
+      transparent 6px 9px
+    ),
+    radial-gradient(ellipse 90% 105% at 110% -10%, #76d8ff, transparent 85%),
+    linear-gradient(122deg, #0a2055 0%, #1842b0 49%, #426ff2 96%);
+  box-shadow: 0 5px 14px #123f9821;
+}
+.work .plastic {
+  width: 100%;
+  margin-inline: auto;
+  max-width: 390px;
+  padding: 20px 24px;
+  aspect-ratio: 1.94;
+  border-radius: 13px;
+  align-items: start;
+}
+.work .plastic b {
+  grid-column: 1/-1;
+  font:
+    500 18px/1.4 ui-monospace,
+    Consolas,
+    monospace;
+  letter-spacing: 2px;
+}
+.work .plastic span {
+  color: #fff;
+  align-self: start;
+  padding-top: 8px;
+}
+.balance-line,
+.passport-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.work .balance-line button {
+  margin: 0;
+}
+.work .panel form {
+  max-width: none;
+}
+.work .card-panel form button {
+  width: 100%;
+}
+.panel h2,
+.work .passport-header h2 {
+  font-size: 28px;
+  letter-spacing: -1px;
+  line-height: 1.25;
+}
+.passport-list > h3 {
+  margin-bottom: 14px;
+}
+.work article.panel {
+  border: var(--line);
+  padding: 22px 24px;
+}
+.passport-header {
+  margin-top: 5px;
+}
+.panel p.status {
+  font-size: 12px;
+}
+.status.attention {
+  background: #fff3d6;
+  color: #8e5300;
+}
+.status.success {
+  background: #def7ed;
+  color: #126046;
+}
+.panel dl {
+  margin: 12px 0 8px;
+}
+.panel dl div,
+.example dl div {
+  padding: 10px 0;
+  font-size: 14px;
+}
+.panel dl div:last-child {
+  border-bottom: none;
+}
+.work .recovery {
+  border-radius: 9px;
+  padding: 16px 18px;
+  background: #f5f8fe;
+  border: 1px solid #dfe8fb;
+}
+.work .recovery p {
+  margin: 6px 0;
+  color: #3e5776;
+}
+.event {
+  position: relative;
+  border-top: var(--line);
+  padding: 12px 0 12px 16px;
+}
+.event:before {
+  position: absolute;
+  left: 0;
+  top: 20px;
+  color: #7394ce;
+}
+.event p {
+  color: #233955;
+  font-weight: 500;
+}
+.event small {
+  font-size: 12px;
+}
+.renewals .row {
+  gap: 8px;
+}
+.renewals .row > div {
+  min-width: 0;
+}
+.renewals .row button {
+  margin: 0;
+  flex: none;
+}
+.renewals h2 {
+  margin: 8px 0 20px;
+}
+.developer .status {
+  margin-bottom: 14px;
+}
+.developer pre,
+.developer output:not(:empty) {
+  background: #112c4c;
+  color: #def4ff;
+  font:
+    13px/1.7 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 16px;
+  border-radius: 9px;
+}
+.work .wallet-layout .receipt {
+  padding: 26px;
+  box-shadow: var(--shadow);
+}
+.receipt-history {
+  grid-column: 1/-1;
+}
+.example main.detail h1 {
+  font-size: 27px;
+  line-height: 1.24;
+}
+.example .split aside {
+  padding: 24px;
+}
+.example .row {
+  border-color: var(--border);
+}
+.example .row:hover {
+  background: #f4f8ff;
+}
+@media (max-width: 900px) {
+  nav {
+    gap: 18px;
+  }
+  nav div {
+    gap: 14px;
+  }
+  .work .dashboard .payments-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+  .work .dashboard .cases-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  }
+  .panel {
+    padding: 18px;
+  }
+}
+@media (max-width: 740px) {
+  .work .dashboard .split,
+  .example section .split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    margin-top: 18px;
+  }
+  .work .dashboard .payments-grid .account-column {
+    display: contents;
+  }
+  .work .dashboard .payments-grid .account-column > .panel:not(.card-panel) {
+    order: 2;
+    margin-top: 0;
+  }
+  nav {
+    height: auto;
+    gap: 0;
+    padding-top: 10px;
+  }
+  nav a {
+    height: 42px;
+  }
+  nav div {
+    gap: 0;
+    flex-wrap: wrap;
+  }
+  .sky .bar {
+    height: 62px;
+  }
+  .sky::before {
+    background-image:
+      linear-gradient(white 0%, #ffffffb3 36%, #ffffff59 70%, white 100%),
+      url(/sky.webp);
+  }
+  .sky .intro h1 {
+    font-size: clamp(35px, 9.8vw, 56px);
+  }
+  .sky .intro p {
+    font-size: 16px;
+  }
+  .sky .ticket {
+    padding: 18px;
+  }
+  .work .dashboard {
+    padding-block: 24px 40px;
+  }
+  .work .dashboard h1 {
+    font-size: 27px;
+  }
+  .work .wallet-layout .receipt,
+  .work article.panel,
+  .panel.card-panel {
+    padding: 18px;
+  }
+  .panel h2,
+  .work .passport-header h2 {
+    font-size: 25px;
+  }
+  .work .plastic {
+    aspect-ratio: 1.85;
+  }
+  .work .recovery {
+    padding: 14px;
+  }
+  .example main .hero {
+    flex-wrap: wrap;
+  }
+  .example .plastic {
+    width: min(100%, 320px);
+  }
+  .example section:not(#home) .split > div,
+  .example .split aside {
+    padding: 18px;
+  }
+  .work .row {
+    flex-wrap: wrap;
+    padding-block: 10px;
+  }
+}
+@media (max-width: 370px) {
+  .work nav div a,
+  .example nav div a {
+    font-size: 11px;
+  }
+  .sky .ticket h2 {
+    font-size: 20px;
+  }
+  .mini {
+    max-width: 78px;
+  }
+  .work .row > div {
+    width: 100%;
+  }
+}
