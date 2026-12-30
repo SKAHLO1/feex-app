@@ -3,6 +3,7 @@ import { useEffect, useState, useRef } from "react";
 import { DevnetTransfer } from "./DevnetTransfer";
 import "./workspace.css";
 import { Brand } from "../Brand";
+import { googleSignIn } from "./googleSignIn";
 const activityNames: Record<string, string> = {
   issue: "Card created",
   freeze: "Card frozen",
@@ -235,6 +236,22 @@ export default function Workspace() {
             <button disabled={busy} className="cta">
               {busy ? "Signing in…" : "Sign in"} <ActionIcon name="next" />
             </button>
+            {config.google && (
+              <button
+                type="button"
+                className="google-sign-in"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    const googleIdToken = await googleSignIn(config.google);
+                    await call("login", { googleIdToken });
+                    await refresh();
+                  })
+                }
+              >
+                Continue with Google
+              </button>
+            )}
           </form>
         ) : error ? (
           <button onClick={() => location.reload()}>Retry connection</button>
