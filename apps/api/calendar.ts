@@ -1,4 +1,4 @@
-type Renewal = { id: string; name: string; date: string; amount: number };
+import type { Renewal } from "./renewals";
 function escapeText(value: string) {
   return value
     .replace(/\\/g, "\\\\")
