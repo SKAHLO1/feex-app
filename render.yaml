@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: feex-sandbox-api
+    runtime: node
+    plan: free
+    autoDeployTrigger: off
+    buildCommand: npm ci --omit=dev --no-audit --no-fund
+    startCommand: node --import tsx apps/api/server.ts
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: FEEX_HOSTED
+        value: "true"
+      - key: FEEX_LIVE_ENABLED
+        value: "false"
+      - key: FEEX_PUBLIC_ORIGIN
+        sync: false
+      - key: FEEX_POSTGRES_URL
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_WEB_API_KEY
+        sync: false
+      - key: VIBED_API_KEY
+        sync: false
+      - key: VIBED_SANDBOX_ACCOUNT
+        sync: false
+      - key: VIBED_WEBHOOK_SECRET
+        sync: false
+      - key: DEVNET_TEST_RECIPIENT
+        sync: false
+      - key: DEVNET_RECIPIENT_OWNER
+        sync: false
