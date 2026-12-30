@@ -1,0 +1,19 @@
+# Milestone status
+
+| Area | Implemented | Remaining |
+|---|---|---|
+| Web and API | Next.js homepage, React workspace, Express, TypeScript, shared responsive controls for the workspace, demo, transfer checker and homepage | Full demo parity and accessibility review |
+| Identity | Local test roles, expiring Firebase sessions in PostgreSQL, scoped reviewer claim, wallet ownership challenge | Hosted Firebase verification, production tenant memberships, MFA, production approval roles |
+| Database | PGlite or optional PostgreSQL pool with transactions, bound SQL, atomic workspace revisions, activity and alert rows | Prisma schema sketch only. Full Prisma client, migrations, managed DB, row policies and immutable double-entry accounting remain pending |
+| Cards | Fixture issuance, freezing, top-ups, underpayment, sandbox request adapter with pending issuance and status refresh | Hosted sandbox callback verification, delayed activation and account-specific credit references |
+| Payments | Passport summaries, evidence checks, case review, demo proposals and simulated closure by a separate role, JSON case summaries, CSV journal, saved Devnet receipts | Hosted independent approval, provider evidence for sandbox credit |
+| Renewals | Forecast and calendar export with one all-day event per renewal | Scheduled reminders |
+| Notifications | SSE, local DB polling, optional Redis/BullMQ, SMTP adapter | Hosted worker, retry monitoring, verified email, recurring reminders and multitenant recipient settings |
+| Developer | Scoped one-hour read key, revocation, SDK list/get | SDK write/reconcile methods, full OpenAPI and external pilot |
+| QA | Local browser tests and mocked Firebase/Vibed integration, optional account-backed test in tests/sandbox.ts, dependency lock | Hosted end-to-end tests, backup and recovery drills, independent security testing, authorized deployment |
+
+The initial Prisma 6 tree produced advisories. Prisma 8 CLI is development tooling only. The tar dependency is overridden to a patched release. This version uses direct PostgreSQL parameters at runtime. No Prisma client has been generated. The alert job queue is separate from the sandbox inbox. Signed sandbox payment events with a payment ID and Feex client reference trigger an independent provider lookup. Retries use the shared PostgreSQL inbox. Events never authorize transfers. The legacy separate DATABASE_URL inbox is archival only.
+
+The Devnet wallet now creates bounded transfer requests and checks the exact finalized transaction, reference, amount, recipient and linked signer. The desktop and mobile fixture flow, Firebase/Vibed account login and saved case, historical Devnet lookup, standalone web build, API-only startup, and disposable PostgreSQL rollback, concurrency and webhook tests have run locally. A customer-signed 0.10 test USDC transfer finalized on Devnet and its receipt was retrieved after sign-in. Hosting and public callbacks remain untested. See [free-tier limits](FREE-TIER.md).
+
+ Provider fields used to correlate an explicit payment ID on both card and ledger rows must be confirmed before accepting any matching integration. There is no claim that those fields are available on every response.
