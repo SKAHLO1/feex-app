@@ -148,10 +148,15 @@ export function createApi(config: Config) {
             "topup.failed",
             "test.ping",
           ]),
-          livemode: z.literal(false),
+          livemode: z.literal(false).optional(),
         })
         .safeParse(json);
-      if (!event.success) return res.sendStatus(422);
+      // The signed dashboard ping can omit livemode. Sandbox business events must declare it.
+      if (
+        !event.success ||
+        (event.data.type !== "test.ping" && event.data.livemode !== false)
+      )
+        return res.sendStatus(422);
       const { id, type } = event.data;
       noteActivity();
       const payment = type.startsWith("payment.")
