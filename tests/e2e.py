@@ -1,0 +1,135 @@
+import os, subprocess, tempfile, time, re, shutil, json, urllib.request,sys
+from playwright.sync_api import sync_playwright
+from pathlib import Path
+with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
+ env={k:v for k,v in os.environ.items() if not k.startswith(('FEEX','VIBED','FIREBASE','DATABASE','REDIS','SMTP'))}
+ env.update(FEEX_DATA_DIR=str(Path(d)/'db'),PORT='3097')
+ if os.getenv("TEST_REDIS_PORT"):env["FEEX_REDIS_PORT"]=os.environ["TEST_REDIS_PORT"]
+ url='http://127.0.0.1:3097'
+ def boot():
+  global proc
+  proc=subprocess.Popen(['node','--import','tsx','apps/api/server.ts'],env=env,stdout=subprocess.PIPE,text=True)
+  keys=[]
+  for line in proc.stdout:
+   if ' code:' in line:keys.append(line.strip().split()[-1])
+   if url in line:return keys
+  raise RuntimeError('startup failed')
+ def login(code,w):
+  p=b.new_page(viewport={'width':w,'height':840})
+  p.set_default_timeout(15000)
+  p.on('pageerror',lambda e:print('page error',e))
+  p.goto(url+'/workspace',wait_until='networkidle')
+  p.fill('[name=code]',code)
+  click(p,'Sign in')
+  return p
+ def click(p,t): p.get_by_text(t,exact=True).first.click()
+ def see(p,t): p.get_by_text(t,exact=True).first.wait_for()
+ def check(p):
+  assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
+ try:
+  keys=boot()
+  b=pw.chromium.launch(executable_path=os.getenv('CHROME'),args=['--disable-gpu'])
+  c=login(keys[0],1280)
+  click(c,'Create virtual card');click(c,'Freeze card');click(c,'Unfreeze card')
+  click(c,'Get quote');click(c,'Simulate payment');see(c,'Demo funded')
+  print('PASS issue freeze unfreeze quote pay')
+  click(c,'Get quote');click(c,'Simulate short payment');see(c,'Recovery · Open')
+  check(c)
+  for width in (320,390,768,1280):
+   c.set_viewport_size({'width':width,'height':850})
+   check(c)
+   if os.getenv('FEEX_CHECK_LAYOUT') and width in (390,1280): c.screenshot(path=f'.feex-data-payments-{width}.png')
+  with c.expect_download() as dl:click(c,'Download demo journal')
+  assert 'Customer payable,10250' in dl.value.path().read_text()
+  see(c,'A payment needs review.');print('PASS alert worker')
+  print('PASS underpayment and journal')
+  import uuid
+  def cmd(page,body,key):
+   base=url+'/api/v1/workspace/'
+   version=page.request.get(base+'state').json()['version']
+   return page.request.post(base+'command',data=body,headers={'If-Match':str(version),'Idempotency-Key':key})
+  r=login(keys[1],390)
+  payments=c.request.get(url+'/api/v1/workspace/payments').json()
+  short=next(p for p in payments if p.get('caseState')=='Open')
+  proposal={'action':'proposeReturn','id':short['id']}
+  assert cmd(r,proposal,str(uuid.uuid4())).status==409
+  click(r,'Start review');see(c,'Recovery · Investigating');check(r)
+  assert cmd(c,proposal,str(uuid.uuid4())).status==403
+  assert cmd(r,{**proposal,'amount':999},str(uuid.uuid4())).status==400
+  click(r,'Propose return of 102.50 USDC');see(c,'Recovery · Awaiting approval')
+  assert cmd(r,proposal,str(uuid.uuid4())).status==409
+  with c.expect_download() as dl:click(c,'Download case summary')
+  summary=json.loads(dl.value.path().read_text())
+  assert summary['paymentId']==short['id'] and summary['mode']=='DEMO_FIXTURE'
+  assert summary['returnProposal']['amountAtomic']==summary['receivedUsdcAtomic']==102500000
+  assert summary['caseState']=='Awaiting approval' and summary['status']=='Short payment'
+  check(r)
+  print('PASS proposal permissions, amount, state transitions and export')
+  a=login(keys[2],390)
+  close={'action':'closeDemo','id':short['id']}
+  assert cmd(c,close,str(uuid.uuid4())).status==403
+  assert cmd(r,close,str(uuid.uuid4())).status==403
+  assert cmd(a,proposal,str(uuid.uuid4())).status==403
+  click(a,'Approve simulated return');see(c,'Recovery · Closed in demo')
+  assert cmd(a,close,str(uuid.uuid4())).status==409
+  click(c,'Cases');see(c,'Recovery · Closed in demo')
+  assert c.get_by_text('Demo funded',exact=True).count()==0
+  with c.expect_download() as dl:click(c,'Download demo journal')
+  assert dl.value.path().read_text().count('Customer payable,Demo clearing,10250')==1
+  check(a)
+  print('PASS reviewer, independent demo approval, journal reversal and SSE')
+  click(c,'Renewals');c.fill('[name=name]','GitHub');c.fill('[name=amount]','16');c.fill('[name=date]','2027-01-22');click(c,'Add renewal');see(c,'$84.00')
+  with c.expect_download() as dl:click(c,'Export calendar')
+  assert 'SUMMARY:GitHub renewal ($16.00)' in dl.value.path().read_text()
+  assert r.request.get(url+'/api/v1/workspace/renewals.ics').status==403
+  assert r.request.get(url+'/api/v1/workspace/receipts').status==403
+  click(c,'Remove')
+  click(c,'Developer');click(c,'Create key');c.wait_for_selector('output:not(:empty)')
+  headers={'Authorization':'Bearer '+c.inner_text('output')}
+  endpoint=url+'/api/v1/workspace/payments'
+  subprocess.run(["node","--import","tsx","tests/sdk.ts"],env={**env,"FEEX_READ_KEY":headers["Authorization"][7:],"FEEX_URL":url},check=True)
+  agent=pw.request.new_context();assert len(agent.get(endpoint,headers=headers).json())==2
+  click(c,'Revoke key');c.wait_for_selector('output:empty',state='attached')
+  assert agent.get(endpoint,headers=headers).status==401
+  assert c.request.get(endpoint,headers=headers).status==401
+  print('PASS renewal forecast and API key revocation')
+  assert cmd(r,{'action':'issue'},str(uuid.uuid4())).status==403
+  key=str(uuid.uuid4())
+  nonce=cmd(c,{'action':'challenge'},key).json()['challenge']
+  assert cmd(c,{'action':'challenge'},key).json()['repeat']
+  assert cmd(c,{'action':'freeze'},key).status==409
+  signed=json.loads(subprocess.check_output(['node','--import','tsx','tests/challenge.ts',nonce],env=env))
+  assert cmd(c,{'action':'link',**signed},str(uuid.uuid4())).status==200
+  assert cmd(c,{'action':'link',**signed},str(uuid.uuid4())).status==409
+  click(c,'Wallet');see(c,'Solana Devnet');see(c,'The Devnet receiving account has not been configured yet.');check(c)
+  assert cmd(c,{'action':'proof','signature':'1'*88,'amount':100},str(uuid.uuid4())).status==409
+  print('PASS reviewer permissions, operation replay, challenge signature, wallet panel and unbound proof rejection')
+  click(c,'Sign out');see(c,'Sign in')
+  b.close();proc.terminate();proc.wait(timeout=10)
+  keys=boot()
+  b=pw.chromium.launch(executable_path=os.getenv('CHROME'),args=['--disable-gpu'])
+  c=login(keys[0],390);see(c,'Recovery · Closed in demo');check(c)
+  print('PASS persisted across restart, desktop and mobile')
+  for tab in ('Payments','Cases','Renewals','Wallet','Developer'):
+   click(c,tab); c.get_by_role('heading',name=tab,exact=True).wait_for()
+   for width in (320,390,768,1280):
+    c.set_viewport_size({'width':width,'height':850});check(c)
+  print('PASS all five customer tabs from 320px to 1280px')
+  public=b.new_page()
+  public.set_default_timeout(8000)
+  for path in ['/','/check','/workspace','/demo.html#home']:
+   public.goto(url+path,wait_until='domcontentloaded')
+   for width in (320,390,768,1280):
+    public.set_viewport_size({'width':width,'height':850})
+    if os.getenv('FEEX_CHECK_LAYOUT') and width in (390,1280) and path=='/':public.screenshot(path=f'.feex-data-home-{width}.png')
+    check(public)
+  for screen in public.locator('section[id]').evaluate_all('(elements)=>elements.map(el=>el.id)'):
+   if screen=='check':continue
+   public.goto(url+'/demo.html#'+screen)
+   for width in (320,390,768,1280):
+    public.set_viewport_size({'width':width,'height':850})
+    if public.evaluate('document.documentElement.scrollWidth > innerWidth'):raise AssertionError((screen,width))
+  print('PASS landing, lookup, login and all demo layouts')
+  b.close()
+ finally:
+  proc.terminate();proc.wait(timeout=10)
