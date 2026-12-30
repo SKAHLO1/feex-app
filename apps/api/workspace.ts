@@ -13,7 +13,7 @@ import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import bs58 from "bs58";
 import { z } from "zod";
-import { vibed, sandbox, units, attributedCredit } from "./provider";
+import { vibed, sandbox, units, creditEvidence } from "./provider";
 import { transaction, devnetRpc } from "./rpc";
 import { prepare, checkIntent, type Intent } from "./devnet";
 import { reconcile } from "../../packages/domain/reconcile";
@@ -74,6 +74,7 @@ const cmd = z.strictObject({
     "short",
     "refresh",
     "review",
+    "reviewNote",
     "proposeReturn",
     "closeDemo",
     "refreshCard",
@@ -89,6 +90,7 @@ const cmd = z.strictObject({
   amount: z.number().int().min(1).max(1000000).optional(),
   id: z.string().uuid().optional(),
   name: z.string().trim().min(1).max(60).optional(),
+  note: z.string().trim().min(1).max(800).optional(),
   date: z.iso.date().optional(),
   address: z.string().max(48).optional(),
   signature: z.string().max(88).optional(),
@@ -138,24 +140,26 @@ async function refreshPayment(s: State, owner: string, p: Payment, audit: any) {
         waiting: p.status === "Processing" ? "Processing" : "Waiting",
       } as Record<string, string>
     )[y.status] || "Processing";
+  audit.paymentEvidence = { status: p.status, received: p.received };
   if (y.status === "completed") {
     const [history, ledger] = await Promise.all([
       vibed("/cards/" + s.card + "/transactions"),
       vibed("/ledger"),
     ]);
-    const credit = attributedCredit(p.provider!, s.card, history, ledger);
+    const evidence = creditEvidence(p.provider!, s.card, history, ledger);
     const verdict = reconcile({
       mode: "VIBED_SANDBOX",
       expectedAtomic: BigInt(p.total),
       receivedAtomic: BigInt(p.received),
       state: "COMPLETED",
       requestedCents: BigInt(p.requested),
-      creditedCents: credit === null ? null : BigInt(credit),
+      creditedCents: evidence.creditedCents === null ? null : BigInt(evidence.creditedCents),
       matchedCard: true,
       stale: !!history.stale || !!ledger.stale,
       activationPending: !!card.activation_pending || !!s.issuing,
     });
     audit.verdict = verdict;
+    Object.assign(audit.paymentEvidence, evidence);
     p.creditCheck = { checkedAt: new Date().toISOString(), verdict };
     if (verdict === "SANDBOX_FUNDED") {
       p.status = "Sandbox funded";
@@ -521,6 +525,30 @@ export async function workspace(db: WorkspaceDB) {
     );
     res.json(rows.map((row) => row.receipt));
   });
+  r.get("/payments/:id/evidence", async (req, res) => {
+    const { owner, operator, approver } = res.locals;
+    const { s } = await load(owner);
+    const payment = s.payments.find((item) => item.id === req.params.id);
+    if (!payment || (operator && !payment.caseState)) return res.sendStatus(404);
+    const { rows } = await db.query(
+      `SELECT id, kind, created, payload->'paymentEvidence' AS evidence,
+              payload->>'verdict' AS verdict
+       FROM activity WHERE owner=$1 AND payload->>'payment'=$2
+         AND kind IN ('pay','short','refresh','webhookRefresh','review','proposeReturn','closeDemo')
+       ORDER BY created DESC, id DESC LIMIT 50`,
+      [owner, payment.id],
+    );
+    const canWriteNote = operator && !approver && !!payment.caseState;
+    const notes = canWriteNote
+      ? (await db.query(
+          `SELECT id, created, payload->>'note' AS text FROM activity
+           WHERE owner=$1 AND payload->>'payment'=$2 AND kind='reviewNote'
+           ORDER BY created DESC, id DESC LIMIT 50`,
+          [owner, payment.id],
+        )).rows
+      : [];
+    res.json({ quotedAt: payment.created, entries: rows, notes, canWriteNote });
+  });
   r.get("/state", async (_, res) => {
     const { s, v } = await load(res.locals.owner);
     const alerts = (
@@ -610,10 +638,16 @@ export async function workspace(db: WorkspaceDB) {
     const c = parsed.data,
       a = c.action;
     if (
+      a === "reviewNote"
+        ? !c.id || !c.note || Object.keys(c).length !== 3
+        : c.note !== undefined
+    )
+      return res.sendStatus(400);
+    if (
       res.locals.approver
         ? a !== "closeDemo"
         : a === "closeDemo" ||
-          operator !== (a === "review" || a === "proposeReturn")
+          operator !== (a === "review" || a === "proposeReturn" || a === "reviewNote")
     )
       return res.sendStatus(403);
     if (locks.has(owner)) return res.sendStatus(409);
@@ -741,12 +775,17 @@ export async function workspace(db: WorkspaceDB) {
             a === "short" ? "Customer payable" : "Funding and fees",
             p.received / 10000,
           ];
+          audit.paymentEvidence = { status: p.status, received: p.received };
         }
         audit.payment = p.id;
       } else if (a === "review") {
         if (!p?.caseState || p.caseState !== "Open") fail("Case unavailable");
         p.caseState = "Investigating";
         audit.payment = p.id;
+      } else if (a === "reviewNote") {
+        if (!p?.caseState) fail("Case unavailable");
+        audit.payment = p.id;
+        audit.note = c.note;
       } else if (a === "proposeReturn") {
         if (
           sandbox ||
@@ -886,12 +925,13 @@ export async function workspace(db: WorkspaceDB) {
       } else if (a === "key") {
         extra.key = "fx_" + token();
       }
-      s.notifications = [
-        new Date().toISOString().slice(0, 16) +
-          " UTC — " +
-          (p ? p.status + " " + (p.caseState ?? "") : a),
-        ...s.notifications,
-      ].slice(0, 20);
+      if (a !== "reviewNote")
+        s.notifications = [
+          new Date().toISOString().slice(0, 16) +
+            " UTC — " +
+            (p ? p.status + " " + (p.caseState ?? "") : a),
+          ...s.notifications,
+        ].slice(0, 20);
       await db.transaction(async (tx: DB) => {
         if (a === "subscribe") {
           const sub = s.subscriptions.at(-1)!;
@@ -905,7 +945,7 @@ export async function workspace(db: WorkspaceDB) {
             "DELETE FROM delivery WHERE owner=$1 AND id=$2 AND kind='renewal'",
             [owner, c.id],
           );
-        if (p?.caseState === "Open" && a !== "review")
+        if (p?.caseState === "Open" && a !== "review" && a !== "reviewNote")
           await tx.query(
             "INSERT INTO delivery(id,owner,kind,due) VALUES ($1,$2,'case',now()) ON CONFLICT DO NOTHING",
             [p.id, owner],
