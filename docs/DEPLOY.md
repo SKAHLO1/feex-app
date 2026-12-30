@@ -45,6 +45,16 @@ Use a personal, non-commercial Vercel Hobby project, one Render Free web service
 3. Open `/workspace` on Vercel. Sign in with a dedicated Firebase test user, sign out, and verify the workspace requires authentication again. The hosted Neon database starts empty. Maintain separate test records and check the provider dashboard before creating cards or repeating payments.
 4. Verify the Devnet flow with a funded test wallet, then reload the Wallet tab and confirm the receipt persists. The hosted database starts with its own receipt history.
 
+## Enable Google sign-in on Firebase Spark
+
+1. Open your existing Firebase project. Confirm the plan is **Spark**.
+2. Under **Authentication → Sign-in method**, select **Add new provider → Google**. Enable it, select the project support email, and save. Keep Email/Password enabled for existing testers.
+3. Under **Authentication → Settings → Authorized domains**, click **Add domain**. Enter the canonical Vercel hostname, such as `feex-sandbox.vercel.app`. Use the hostname alone.
+4. Deploy the Google sign-in code to Vercel. In Render, deploy the same commit, then go to **Environment** and add `FEEX_GOOGLE_SIGN_IN=true`. Save and deploy. The frontend reads its Google configuration from Render. Firebase supplies the Google OAuth setup for the default Firebase auth domain.
+5. Open the canonical Vercel `/workspace` in a regular browser and select **Continue with Google**. Sign out, then repeat with a second Google account in a separate browser profile. Verify that each account only sees its own wallet, receipts, renewals and payments. Use only Vibed sandbox and Devnet for test activity.
+
+[Firebase Google sign-in setup](https://firebase.google.com/docs/auth/web/google-signin)
+
 ## Free plan operation
 
 Render sleeps after 15 minutes without inbound traffic. Retries can wait until it wakes. Close signed-in tabs after testing and let Render and Neon sleep. Use **Manual Deploy** on Render after reviewing a new commit. Check usage dashboards for storage, compute, transfer and builds. Hosted webhook delivery and recovery in Neon need a live drill after setup. [Render free limits](https://render.com/docs/free) · [Neon Free limits](https://neon.com/docs/introduction/plans)
