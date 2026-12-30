@@ -35,6 +35,7 @@ const loginCode = token().slice(0, 16),
 const firebase = !!env.FIREBASE_PROJECT_ID;
 if (firebase !== !!env.FIREBASE_WEB_API_KEY || env.FIREBASE_AUTH_EMULATOR_HOST)
   throw Error("Check Firebase configuration");
+const googleSignIn = firebase && env.FEEX_GOOGLE_SIGN_IN === "true";
 type Payment = {
   id: string;
   requested: number;
@@ -334,7 +335,20 @@ export async function workspace(db: WorkspaceDB) {
   });
   r.use(json({ limit: "4kb", inflate: false }));
   r.get("/config", (_, res) =>
-    res.json({ firebase, mode: fixture, hosted: !!env.FEEX_PUBLIC_ORIGIN }),
+    res.json({
+      firebase,
+      mode: fixture,
+      hosted: !!env.FEEX_PUBLIC_ORIGIN,
+      ...(googleSignIn && env.FEEX_PUBLIC_ORIGIN
+        ? {
+            google: {
+              apiKey: env.FIREBASE_WEB_API_KEY,
+              projectId: env.FIREBASE_PROJECT_ID,
+              authDomain: env.FIREBASE_PROJECT_ID + ".firebaseapp.com",
+            },
+          }
+        : {}),
+    }),
   );
   r.post("/login", async (req, res) => {
     let owner = local,
@@ -342,34 +356,52 @@ export async function workspace(db: WorkspaceDB) {
       operator = false,
       approver = false;
     if (firebase) {
-      const input = z
-        .strictObject({
+      const input = z.union([
+        z.strictObject({
           email: z.email(),
           password: z.string().min(1).max(256),
-        })
-        .safeParse(req.body);
+        }),
+        z.strictObject({ googleIdToken: z.string().min(1).max(3900) }),
+      ]).safeParse(req.body);
       if (!input.success) return res.sendStatus(400);
-      const { email, password } = input.data;
-      const resp = await fetch(
-        "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" +
-          encodeURIComponent(env.FIREBASE_WEB_API_KEY!),
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ email, password, returnSecureToken: true }),
-          redirect: "error",
-          signal: AbortSignal.timeout(10000),
-        },
-      );
-      if (!resp.ok) return res.sendStatus(401);
+      const credentials = input.data;
+      const usingGoogle = "googleIdToken" in credentials;
+      let idToken: string;
+      if ("googleIdToken" in credentials) {
+        if (!googleSignIn) return res.sendStatus(403);
+        idToken = credentials.googleIdToken;
+      } else {
+        const { email, password } = credentials;
+        const resp = await fetch(
+          "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" +
+            encodeURIComponent(env.FIREBASE_WEB_API_KEY!),
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ email, password, returnSecureToken: true }),
+            redirect: "error",
+            signal: AbortSignal.timeout(10000),
+          },
+        );
+        if (!resp.ok) return res.sendStatus(401);
+        idToken = (await resp.json()).idToken;
+      }
       const { getAuth } = await import("firebase-admin/auth"),
         { getApps, initializeApp } = await import("firebase-admin/app");
       const user = await getAuth(
         getApps()[0] || initializeApp({ projectId: env.FIREBASE_PROJECT_ID }),
       )
-        .verifyIdToken((await resp.json()).idToken)
+        .verifyIdToken(idToken)
         .catch(() => null);
       if (!user?.uid) return res.sendStatus(401);
+      if (
+        usingGoogle &&
+        (user.firebase?.sign_in_provider !== "google.com" ||
+          user.email_verified !== true ||
+          typeof user.auth_time !== "number" ||
+          Date.now() / 1000 - user.auth_time > 300)
+      )
+        return res.sendStatus(401);
       actor = ownerFor(user.uid);
       const target = user.feexReviewFor;
       if (target !== undefined) {
