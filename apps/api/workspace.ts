@@ -1,5 +1,6 @@
 import { delivery } from "./delivery";
 import { renewalCalendar } from "./calendar";
+import { renewalSchedule, type Renewal } from "./renewals";
 import { canPoll, noteActivity } from "./activity";
 import { Router, json } from "express";
 import {
@@ -56,7 +57,7 @@ type State = {
   balance: number;
   frozen: boolean;
   payments: Payment[];
-  subscriptions: { id: string; name: string; date: string; amount: number }[];
+  subscriptions: Renewal[];
   wallet?: string;
   nonce?: string;
   expiry?: number;
@@ -553,14 +554,10 @@ export async function workspace(db: WorkspaceDB) {
     const { s, v } = await load(res.locals.owner);
     const alerts = (
       await db.query(
-        "SELECT kind FROM delivery WHERE owner=$1 AND sent IS NOT NULL ORDER BY sent DESC LIMIT 5",
+        "SELECT kind FROM delivery WHERE owner=$1 AND kind='case' AND sent IS NOT NULL ORDER BY sent DESC LIMIT 5",
         [res.locals.owner],
       )
-    ).rows.map((row) =>
-      row.kind === "renewal"
-        ? "Renewal due within 24 hours."
-        : "A payment needs review.",
-    );
+    ).rows.map(() => "A payment needs review.");
     res.json({
       ...(res.locals.operator
         ? {
@@ -569,7 +566,7 @@ export async function workspace(db: WorkspaceDB) {
             subscriptions: [],
             notifications: [],
           }
-        : expose(s)),
+        : { ...expose(s), renewals: renewalSchedule(s.subscriptions) }),
       alerts,
       keyExpires: res.locals.operator
         ? null
