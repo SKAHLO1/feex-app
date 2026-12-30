@@ -65,18 +65,24 @@ test("tenant isolation, SQL parameters and durable webhook ingress", async (t) =
       body,
       headers: { "Content-Type": "application/json", ...headers },
     });
-  const hook = (live = false, valid = true) => {
-    const body = JSON.stringify({ livemode: live, type: "test.ping", id: "x" });
+  const hook = (
+    event: { id: string; type: string; livemode?: boolean },
+    valid = true,
+  ) => {
+    const body = JSON.stringify(event);
     return post("webhooks/vibed/sandbox", body, {
       "X-Vibed-Signature": valid
         ? createHmac("sha256", config.webhook.secret).update(body).digest("hex")
         : "invalid",
     });
   };
-  assert.equal((await hook(false, false)).status, 401);
-  assert.equal((await hook(true)).status, 422);
-  assert.deepEqual(await (await hook()).json(), { status: "accepted" });
-  assert.deepEqual(await (await hook()).json(), { status: "duplicate" });
+  const ping = { id: "x", type: "test.ping" };
+  assert.equal((await hook(ping, false)).status, 401);
+  assert.equal((await hook({ ...ping, livemode: true })).status, 422);
+  assert.equal((await hook({ ...ping, type: "payment.completed" })).status, 422);
+  assert.deepEqual(await (await hook(ping)).json(), { status: "accepted" });
+  assert.deepEqual(await (await hook(ping)).json(), { status: "duplicate" });
+  assert.equal((await hook({ ...ping, id: "sandbox-ping", livemode: false })).status, 200);
   assert.equal(
     await record(db, tenant, "x", "test.ping", "changed"),
     "conflict",
