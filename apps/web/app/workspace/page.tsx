@@ -1,0 +1,675 @@
+"use client";
+import { useEffect, useState, useRef } from "react";
+import { DevnetTransfer } from "./DevnetTransfer";
+import "./workspace.css";
+import { Brand } from "../Brand";
+const activityNames: Record<string, string> = {
+  issue: "Card created",
+  freeze: "Card frozen",
+  unfreeze: "Card unfrozen",
+  checkout: "Quote requested",
+  refreshCard: "Card updated",
+  prepare: "Transfer prepared",
+  proof: "Devnet transfer verified",
+  challenge: "Wallet signature requested",
+  link: "Wallet linked",
+  key: "Read key created",
+  revoke: "Read key revoked",
+  subscribe: "Renewal added",
+  remove: "Renewal removed",
+};
+function Activity({ items }: { items: string[] }) {
+  return (
+    <div className="activity">
+      <h3>Activity</h3>
+      {items.length === 0 && <p>Your latest updates will appear here.</p>}
+      {items.slice(0, 5).map((item, i) => {
+        const [time, text] = item.split(" UTC — ");
+        return (
+          <div className="event" key={i}>
+            <p>{text ? activityNames[text] || text : time}</p>
+            {text && <small>{time} UTC</small>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+import { ActionIcon } from "./ActionIcon";
+const base = "/api/v1/workspace/";
+function downloadCase(payment: any, mode: string) {
+  const summary = {
+    mode,
+    exportedAt: new Date().toISOString(),
+    paymentId: payment.id,
+    created: payment.created,
+    status: payment.status,
+    requestedUsdCents: payment.requested,
+    expectedUsdcAtomic: payment.total,
+    receivedUsdcAtomic: payment.received,
+    usdcDecimals: 6,
+    caseState: payment.caseState,
+    creditCheck: payment.creditCheck ?? null,
+    returnProposal: payment.returnProposal ?? null,
+    demoClosure: payment.demoClosure ?? null,
+    notice: "Test environment. This summary does not confirm a refund.",
+  };
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(
+    new Blob([JSON.stringify(summary, null, 2)], {
+      type: "application/json",
+    }),
+  );
+  link.download = `feex-case-${payment.id}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+const usd = (v: number) => "$" + (v / 100).toFixed(2);
+const usdc = (v: number) =>
+  (v / 1000000).toFixed(6).replace(/0{1,4}$/, "") + " USDC";
+const cents = (v: string) => {
+  const [whole, part = ""] = v.split(".");
+  return Number(whole) * 100 + Number(part.padEnd(2, "0"));
+};
+async function call(
+  path: string,
+  data?: any,
+  headers: Record<string, string> = {},
+) {
+  const r = await fetch(base + path, {
+    method: data ? "POST" : "GET",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  if (
+    r.ok &&
+    r.status !== 204 &&
+    !r.headers.get("content-type")?.includes("application/json")
+  )
+    throw Error("The API is starting. Try again in a minute.");
+  const x = await r.json().catch(() => ({}));
+  if (!r.ok)
+    throw Error(
+      x.message ||
+        (
+          {
+            401: "Please sign in again.",
+            403: "Access denied.",
+            409: "Refresh and check payment status.",
+            429: "Wait a minute before retrying.",
+          } as any
+        )[r.status] ||
+        "Check your request and try again.",
+    );
+  return x;
+}
+export default function Workspace() {
+  const [config, configure] = useState<any>(),
+    [state, set] = useState<any>(),
+    [error, alert] = useState(""),
+    [tab, select] = useState("Payments"),
+    [busy, lock] = useState(false),
+    [key, show] = useState(""),
+    [value, amount] = useState("100");
+  const current = useRef(false);
+  async function refresh() {
+    const data = await call("state");
+    set((old: any) => (old && old.version > data.version ? old : data));
+  }
+  useEffect(() => {
+    call("config")
+      .then(configure)
+      .catch((e) => alert(e.message));
+    refresh().catch(() => set(null));
+    const route = () =>
+      select(
+        ["Payments", "Renewals", "Developer", "Wallet", "Cases"].find(
+          (t) => "#" + t === location.hash,
+        ) || "Payments",
+      );
+    route();
+    window.addEventListener("hashchange", route);
+    return () => window.removeEventListener("hashchange", route);
+  }, []);
+  useEffect(() => {
+    if (!state) return;
+    if (config?.hosted) {
+      const poll = () => {
+        if (document.visibilityState === "visible")
+          refresh().catch((e) => {
+            if (e.message === "Please sign in again.") set(null);
+            else alert(e.message);
+          });
+      };
+      const timer = setInterval(poll, 30000);
+      document.addEventListener("visibilitychange", poll);
+      return () => {
+        clearInterval(timer);
+        document.removeEventListener("visibilitychange", poll);
+      };
+    }
+    const es = new EventSource(base + "events");
+    es.onmessage = () => refresh().catch(() => set(null));
+    return () => es.close();
+  }, [!!state, config?.hosted]);
+  async function run(fn: () => Promise<any>) {
+    if (current.current) return;
+    current.current = true;
+    lock(true);
+    alert("");
+    try {
+      await fn();
+    } catch (e: any) {
+      alert(e.message);
+    } finally {
+      lock(false);
+      current.current = false;
+    }
+  }
+  async function command(
+    action: string,
+    data: any = {},
+    version = state.version,
+  ) {
+    const body = { action, ...data },
+      id = "operation:" + JSON.stringify([version, body]);
+    const unique = sessionStorage.getItem(id) || crypto.randomUUID();
+    sessionStorage.setItem(id, unique);
+    const result = await call("command", body, {
+      "Idempotency-Key": unique,
+      "If-Match": String(version),
+    });
+    sessionStorage.removeItem(id);
+    await refresh();
+    return result;
+  }
+  const action = (a: string, d?: any) => () => run(() => command(a, d));
+  if (!state)
+    return (
+      <main className="detail work gate">
+        <Brand />
+        <h1>Open your workspace</h1>
+        <p>
+          {config?.firebase
+            ? "Sign in to manage your sandbox card and Devnet transfers."
+            : "Use the access code for your local test session."}
+        </p>
+        {config && state === null ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const body = Object.fromEntries(new FormData(e.currentTarget));
+              run(async () => {
+                await call("login", body);
+                await refresh();
+              });
+            }}
+          >
+            {config.firebase ? (
+              <>
+                <label>
+                  Email
+                  <input
+                    required
+                    type="email"
+                    autoComplete="username"
+                    name="email"
+                  />
+                </label>
+                <label>
+                  Password
+                  <input
+                    name="password"
+                    autoComplete="current-password"
+                    required
+                    type="password"
+                  />
+                </label>
+              </>
+            ) : (
+              <label>
+                Local access code from the server terminal
+                <input name="code" type="password" required />
+              </label>
+            )}
+            <button disabled={busy} className="cta">
+              {busy ? "Signing in…" : "Sign in"} <ActionIcon name="next" />
+            </button>
+          </form>
+        ) : error ? (
+          <button onClick={() => location.reload()}>Retry connection</button>
+        ) : (
+          <p>Loading workspace…</p>
+        )}
+        <p role="alert">{error}</p>
+      </main>
+    );
+  const op = state.operator,
+    visiblePayments = state.payments.filter((p: any) =>
+      state.approver
+        ? p.returnProposal
+        : (!op && tab !== "Cases") || p.caseState,
+    ),
+    mode = state.mode === "DEMO_FIXTURE",
+    pending = state.payments.some((p: any) =>
+      ["Waiting", "Processing"].includes(p.status),
+    );
+  return (
+    <div className="work">
+      <nav>
+        <Brand />
+        <div>
+          {(op
+            ? ["Cases"]
+            : ["Payments", "Cases", "Renewals", "Wallet", "Developer"]
+          ).map((t) => (
+            <a
+              className={op || tab === t ? "active" : ""}
+              aria-current={op || tab === t ? "page" : undefined}
+              key={t}
+              href={"#" + t}
+            >
+              {t}
+            </a>
+          ))}
+        </div>
+        <button
+          onClick={() =>
+            run(async () => {
+              await call("logout", {});
+              location.reload();
+            })
+          }
+        >
+          <ActionIcon name="exit" /> Sign out
+        </button>
+      </nav>
+      <main className="dashboard">
+        <small className="environment">
+          {mode
+            ? "Local simulation · No money moves"
+            : "Vibed sandbox · Test cards only"}
+        </small>
+        <h1>
+          {op ? (state.approver ? "Demo approvals" : "Recovery queue") : tab}
+        </h1>
+        <p role="alert">{error}</p>
+        <fieldset disabled={busy} aria-busy={busy}>
+          {(op || tab === "Payments" || tab === "Cases") && (
+            <div
+              className={
+                "split equal payments-grid" +
+                (op || tab === "Cases" ? " cases-grid" : "")
+              }
+            >
+              <div className="account-column">
+                {!op && tab !== "Cases" && (
+                  <>
+                    <div className="panel card-panel">
+                      <div className="plastic">
+                        <strong>Feex</strong>
+                        <span>Virtual card</span>
+                        <b>{state.card ? "•••• " + state.card : "No card"}</b>
+                      </div>
+                      {state.issuing ? (
+                        <>
+                          <p role="status">
+                            Vibed is issuing your card. Funding will be
+                            available once it is ready.
+                          </p>
+                          <button onClick={action("refreshCard")}>
+                            Check card status
+                          </button>
+                        </>
+                      ) : state.card ? (
+                        <>
+                          <small>Card balance</small>
+                          <div className="balance-line">
+                            <h2>{usd(state.balance)}</h2>
+                            <button
+                              onClick={action(
+                                state.frozen ? "unfreeze" : "freeze",
+                              )}
+                            >
+                              {state.frozen ? "Unfreeze card" : "Freeze card"}
+                            </button>
+                          </div>
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              action("checkout", { amount: cents(value) })();
+                            }}
+                          >
+                            <label>
+                              Top-up in USD
+                              <input
+                                type="number"
+                                min="10"
+                                max="10000"
+                                step=".01"
+                                required
+                                value={value}
+                                onChange={(e) => amount(e.target.value)}
+                              />
+                            </label>
+                            <button
+                              disabled={state.frozen || pending}
+                              className="cta"
+                            >
+                              Get quote <ActionIcon name="next" />
+                            </button>
+                          </form>
+                        </>
+                      ) : (
+                        <button className="cta" onClick={action("issue")}>
+                          <ActionIcon name="plus" /> Create virtual card
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+                <div className="panel">
+                  <Activity items={[...state.alerts, ...state.notifications]} />
+                  {mode && (
+                    <a className="action-link" href={base + "ledger"}>
+                      <ActionIcon name="download" /> Download demo journal
+                    </a>
+                  )}
+                </div>
+              </div>
+              <div className="passport-list">
+                <h3>
+                  {op || tab === "Cases"
+                    ? "Recovery cases"
+                    : "Payment Passports"}
+                </h3>
+                {!visiblePayments.length && (
+                  <p>
+                    {op || tab === "Cases"
+                      ? "No cases yet."
+                      : "No payments yet."}
+                  </p>
+                )}
+                {visiblePayments.map((p: any) => (
+                  <article className="panel" key={p.id}>
+                    <small>
+                      {p.created.slice(0, 10)} · {p.id.slice(0, 8)}
+                    </small>
+                    <div className="passport-header">
+                      <h2>{usd(p.requested)}</h2>
+                      <p
+                        className={
+                          "status " +
+                          (p.status.endsWith("funded")
+                            ? "success"
+                            : p.caseState
+                              ? "attention"
+                              : "")
+                        }
+                      >
+                        {p.status}
+                      </p>
+                    </div>
+                    <dl>
+                      <div>
+                        <dt>Required</dt>
+                        <dd>{usdc(p.total)}</dd>
+                      </div>
+                      <div>
+                        <dt>Received</dt>
+                        <dd>{usdc(p.received)}</dd>
+                      </div>
+                      {p.received > 0 && p.received < p.total && (
+                        <div>
+                          <dt>Short by</dt>
+                          <dd>{usdc(p.total - p.received)}</dd>
+                        </div>
+                      )}
+                    </dl>
+                    {!op && p.status === "Waiting" && !state.frozen && (
+                      <>
+                        <button
+                          className="cta"
+                          onClick={action("pay", { id: p.id })}
+                        >
+                          Simulate payment
+                        </button>
+                        {mode && (
+                          <button onClick={action("short", { id: p.id })}>
+                            Simulate short payment
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {!op &&
+                      !mode &&
+                      [
+                        "Waiting",
+                        "Processing",
+                        "Provider completed · confirm card credit",
+                      ].includes(p.status) && (
+                        <button onClick={action("refresh", { id: p.id })}>
+                          <ActionIcon name="refresh" /> Refresh provider status
+                        </button>
+                      )}
+                    {p.caseState && (
+                      <div
+                        role="region"
+                        className="recovery"
+                        aria-label="Recovery"
+                        aria-live="polite"
+                      >
+                        <b>Recovery · {p.caseState}</b>
+                        {p.caseState === "Credit verified" ? (
+                          <p>The card credit now matches this payment.</p>
+                        ) : (
+                          <>
+                            {p.creditCheck?.verdict === "PENDING" && (
+                              <p>
+                                Vibed reports completion, but the card history
+                                and ledger do not yet link this credit to your
+                                payment. Refreshing only checks the records.
+                              </p>
+                            )}
+                            <p>
+                              Do not resend funds. No refund has been issued.
+                            </p>
+                          </>
+                        )}
+                        {op && !state.approver && p.caseState === "Open" && (
+                          <button
+                            className="cta"
+                            onClick={action("review", { id: p.id })}
+                          >
+                            Start review
+                          </button>
+                        )}
+                        {op &&
+                          !state.approver &&
+                          mode &&
+                          p.caseState === "Investigating" &&
+                          p.status === "Short payment" && (
+                            <button
+                              className="cta"
+                              onClick={action("proposeReturn", { id: p.id })}
+                            >
+                              Propose return of {usdc(p.received)}
+                            </button>
+                          )}
+                        {p.returnProposal && !p.demoClosure && (
+                          <p>
+                            Proposed return of{" "}
+                            {usdc(p.returnProposal.amountAtomic)}. A separate
+                            approver can close this demo case.
+                          </p>
+                        )}
+                        {mode &&
+                          state.approver &&
+                          p.caseState === "Awaiting approval" && (
+                            <button
+                              className="cta"
+                              onClick={action("closeDemo", { id: p.id })}
+                            >
+                              Approve simulated return
+                            </button>
+                          )}
+                        {p.demoClosure && (
+                          <p>
+                            Simulated return of{" "}
+                            {usdc(p.demoClosure.amountAtomic)} recorded in the
+                            demo journal.
+                          </p>
+                        )}
+                        <button onClick={() => downloadCase(p, state.mode)}>
+                          <ActionIcon name="download" /> Download case summary
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            </div>
+          )}
+          {!op && tab === "Renewals" && (
+            <div className="split equal renewals">
+              <div className="panel">
+                <h3>Balance after listed renewals</h3>
+                <h2>
+                  {usd(
+                    state.balance -
+                      state.subscriptions.reduce(
+                        (n: number, s: any) => n + s.amount,
+                        0,
+                      ),
+                  )}
+                </h2>
+                {!state.subscriptions.length && (
+                  <p>
+                    No renewals listed. Add a service to see how it affects your
+                    balance.
+                  </p>
+                )}
+                {[...state.subscriptions]
+                  .sort((a, b) => a.date.localeCompare(b.date))
+                  .map((s: any) => (
+                    <div key={s.id} className="row">
+                      <div>
+                        {s.name}
+                        <small>{s.date}</small>
+                      </div>
+                      <b>{usd(s.amount)}</b>
+                      <button onClick={action("remove", { id: s.id })}>
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                {state.subscriptions.length > 0 && (
+                  <a className="action-link" href={base + "renewals.ics"}>
+                    <ActionIcon name="download" />
+                    Export calendar
+                  </a>
+                )}
+              </div>
+              <div className="panel">
+                <h3>New renewal</h3>
+                <p>
+                  Add a date to your forecast. This won’t schedule a charge.
+                </p>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const f = new FormData(e.currentTarget);
+                    action("subscribe", {
+                      name: f.get("name"),
+                      amount: cents(String(f.get("amount"))),
+                      date: f.get("date"),
+                    })();
+                  }}
+                >
+                  <label>
+                    Service
+                    <input name="name" required maxLength={60} />
+                  </label>
+                  <label>
+                    Cost in USD
+                    <input
+                      name="amount"
+                      type="number"
+                      step=".01"
+                      min=".01"
+                      required
+                    />
+                  </label>
+                  <label>
+                    Next renewal
+                    <input name="date" type="date" required />
+                  </label>
+                  <button className="cta">
+                    <ActionIcon name="plus" /> Add renewal
+                  </button>
+                </form>
+              </div>
+            </div>
+          )}
+          {!op && tab === "Developer" && (
+            <div className="split equal developer">
+              <div className="panel">
+                <h3>Payment API key</h3>
+                <p className={"status " + (state.keyExpires ? "success" : "")}>
+                  {state.keyExpires
+                    ? "Expires " + new Date(state.keyExpires).toLocaleString()
+                    : "No active key"}
+                </p>
+                <p>
+                  Read-only payments access for one hour. Creating a key
+                  replaces the previous one.
+                </p>
+                <button
+                  className="cta"
+                  onClick={() =>
+                    run(async () => show((await command("key")).key))
+                  }
+                >
+                  <ActionIcon name="plus" /> Create key
+                </button>
+                <button
+                  onClick={() =>
+                    run(async () => {
+                      await command("revoke");
+                      show("");
+                    })
+                  }
+                >
+                  Revoke key
+                </button>
+                <output>{key}</output>
+                {key && <p>Save this key privately. It is only shown once.</p>}
+              </div>
+              <div className="panel">
+                <h3>Read payments</h3>
+                <p>
+                  Use your key in the Authorization header of a server-side
+                  request.
+                </p>
+                <pre>
+                  <code>
+                    {
+                      "GET /api/v1/workspace/payments\nAuthorization: Bearer <your-key>"
+                    }
+                  </code>
+                </pre>
+                <p>
+                  Keep keys out of browser code and URLs. Revoking a key stops
+                  new requests immediately.
+                </p>
+              </div>
+            </div>
+          )}
+          {!op && tab === "Wallet" && (
+            <DevnetTransfer state={state} command={command} run={run} />
+          )}
+        </fieldset>
+      </main>
+    </div>
+  );
+}
