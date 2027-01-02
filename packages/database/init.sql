@@ -31,6 +31,16 @@ CREATE TABLE IF NOT EXISTS feex_sessions(
   expires timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS feex_sessions_expiry ON feex_sessions(expires);
+ALTER TABLE feex_sessions ADD COLUMN IF NOT EXISTS identity_data jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE feex_sessions ADD COLUMN IF NOT EXISTS started timestamptz DEFAULT now();
+ALTER TABLE workspace ADD COLUMN IF NOT EXISTS account_scope text;
+ALTER TABLE workspace ADD COLUMN IF NOT EXISTS suspended boolean NOT NULL DEFAULT false;
+ALTER TABLE workspace ADD COLUMN IF NOT EXISTS deleting boolean NOT NULL DEFAULT false;
+ALTER TABLE workspace ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+CREATE TABLE IF NOT EXISTS api_reads(
+  owner text NOT NULL, accessed timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS api_reads_owner ON api_reads(owner, accessed DESC);
 CREATE TABLE IF NOT EXISTS activity(id text primary key, owner text not null, kind text not null, payload jsonb not null, created timestamptz not null default now());
 CREATE INDEX IF NOT EXISTS activity_owner_idx ON activity(owner);
 CREATE UNIQUE INDEX IF NOT EXISTS one_demo_closure_per_payment
