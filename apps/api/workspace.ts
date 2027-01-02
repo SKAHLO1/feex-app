@@ -1,4 +1,5 @@
 import { delivery } from "./delivery";
+import { accountRoutes, firebaseRequest } from "./accounts";
 import { renewalCalendar } from "./calendar";
 import { renewalSchedule, type Renewal } from "./renewals";
 import { canPoll, noteActivity } from "./activity";
@@ -47,12 +48,18 @@ type Payment = {
   status: string;
   provider?: string;
   caseState?: string;
+  assignee?: string;
+  resolution?: string;
   creditCheck?: { checkedAt: string; verdict: string };
   returnProposal?: { amountAtomic: number; proposedAt: string };
   demoClosure?: { closedAt: string; amountAtomic: number };
   created: string;
 };
 type State = {
+  profile?: { name: string; reminders: boolean; avatar: string; picture?:string };
+  readThrough?: string;
+  wallets?: string[];
+  activationPending?: boolean;
   card?: string;
   issuing?: boolean;
   last4?: string;
@@ -70,6 +77,8 @@ type State = {
 const cmd = z.strictObject({
   action: z.enum([
     "issue",
+    "profile", "markRead", "switchWallet", "unlinkWallet",
+    "escalate", "resolve", "reconcile",
     "freeze",
     "unfreeze",
     "checkout",
@@ -93,6 +102,9 @@ const cmd = z.strictObject({
   amount: z.number().int().min(1).max(1000000).optional(),
   id: z.string().uuid().optional(),
   name: z.string().trim().min(1).max(60).optional(),
+  avatar: z.enum(["blue","green","purple","orange"]).optional(),
+  reminders: z.boolean().optional(),
+  picture: z.string().max(16000).regex(/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+={0,2}$/).optional(),
   note: z.string().trim().min(1).max(800).optional(),
   date: z.iso.date().optional(),
   frequency: z.enum(["once", "monthly", "yearly"]).optional(),
@@ -110,6 +122,7 @@ function applyCard(s: State, owner: string, card: any) {
     fail("Unexpected customer");
   s.card = card.id;
   s.issuing = card.processing === true || card.status === "processing";
+  s.activationPending = !!card.activation_pending;
   if (s.issuing) return;
   if (!["active", "frozen"].includes(card.status)) fail("Card unavailable");
   s.last4 = /^\d{4}$/.test(card.last4) ? card.last4 : "••••";
@@ -210,14 +223,14 @@ export async function processPaymentEvent(db: WorkspaceDB, account: string) {
       if (["Waiting", "Processing"].includes(p.status))
         throw Error("Provider still pending");
       s.notifications = [
-        new Date().toISOString().slice(0, 16) + " UTC — " + p.status,
+        new Date().toISOString() + " UTC — " + p.status,
         ...s.notifications,
       ].slice(0, 20);
     }
     await db.transaction(async (tx) => {
       if (pending) {
         const changed = await tx.query(
-          "UPDATE workspace SET state=$1,version=version+1 WHERE id=$2 AND version=$3 RETURNING id",
+          "UPDATE workspace SET state=$1,version=version+1 WHERE id=$2 AND version=$3 AND NOT deleting AND deleted_at IS NULL RETURNING id",
           [JSON.stringify(s), owner, String(row.version)],
         );
         if (!changed.rows.length) throw Error("Concurrent change");
@@ -234,11 +247,18 @@ export async function processPaymentEvent(db: WorkspaceDB, account: string) {
         await tx.query(
           "INSERT INTO activity(id,owner,kind,payload) VALUES($1,$2,'webhookRefresh',$3)",
           [
-            hash(JSON.stringify(["event", ...keys])),
+            hash(JSON.stringify(["event", ...keys, job.attempts])),
             owner,
             JSON.stringify(audit),
           ],
         );
+      }
+      if (pending && p.status === "Provider completed · confirm card credit" && job.attempts < 5) {
+        await tx.query(
+          "UPDATE sandbox_inbox SET due=now()+interval '1 minute' * $3::integer WHERE provider_account=$1 AND event_id=$2",
+          [...keys, String(2 ** job.attempts)],
+        );
+        return;
       }
       await tx.query(
         "UPDATE sandbox_inbox SET processed_at=now() WHERE provider_account=$1 AND event_id=$2",
@@ -302,7 +322,7 @@ export async function workspace(db: WorkspaceDB) {
     if (!firebase) return sessions.get(sid);
     const row = (
       await db.query(
-        "SELECT owner,actor,is_reviewer,expires FROM feex_sessions WHERE digest=$1 AND scope=$2 AND expires>now()",
+        "SELECT owner,actor,is_reviewer,expires,identity_data FROM feex_sessions JOIN workspace ON workspace.id=owner WHERE digest=$1 AND scope=$2 AND expires>now() AND NOT suspended",
         [hash(sid), scope],
       )
     ).rows[0];
@@ -310,6 +330,7 @@ export async function workspace(db: WorkspaceDB) {
       return {
         owner: row.owner,
         actor: row.actor,
+        identity: row.identity_data,
         operator: row.is_reviewer,
         approver: false,
         until: new Date(row.expires).getTime(),
@@ -341,7 +362,7 @@ export async function workspace(db: WorkspaceDB) {
     card: sandbox ? s.last4 : s.card?.slice(-4),
     payments: s.payments.map((p) => ({ ...p, provider: undefined })),
   });
-  r.use(json({ limit: "4kb", inflate: false }));
+  r.use(json({ limit: "18kb", inflate: false }));
   r.get("/config", (_, res) =>
     res.json({
       firebase,
@@ -358,7 +379,16 @@ export async function workspace(db: WorkspaceDB) {
         : {}),
     }),
   );
+  r.post("/login/reset", async (req, res) => {
+    const email = z.email().safeParse(req.body?.email);
+    if (!firebase || !email.success) return res.sendStatus(400);
+    const result = await firebaseRequest("sendOobCode", {requestType:"PASSWORD_RESET",email:email.data});
+    if (!result.ok && (await result.json()).error?.message !== "EMAIL_NOT_FOUND")
+      return res.sendStatus(503);
+    res.sendStatus(204);
+  });
   r.post("/login", async (req, res) => {
+    let identity = {};
     let owner = local,
       actor = local,
       operator = false,
@@ -425,6 +455,12 @@ export async function workspace(db: WorkspaceDB) {
       )
         return res.sendStatus(401);
       actor = ownerFor(user.uid);
+      identity = {
+        email: user.email, name: user.name, verified: user.email_verified === true,
+        provider: user.firebase?.sign_in_provider,
+        linked: Object.keys(user.firebase?.identities ?? {}),
+        admin: user.feexAdmin === true && user.email_verified === true && !user.feexReviewFor,
+      };
       const target = user.feexReviewFor;
       if (target !== undefined) {
         if (
@@ -451,7 +487,7 @@ export async function workspace(db: WorkspaceDB) {
     }
     const sid = token();
     await db.query(
-      "INSERT INTO workspace(id,state) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+      "INSERT INTO workspace(id,state,account_scope) VALUES ($1,$2,$3) ON CONFLICT(id) DO UPDATE SET account_scope=EXCLUDED.account_scope WHERE NOT workspace.suspended RETURNING id",
       [
         owner,
         JSON.stringify({
@@ -461,13 +497,17 @@ export async function workspace(db: WorkspaceDB) {
           subscriptions: [],
           notifications: [],
         }),
+        scope,
       ],
     );
     if (firebase) {
+      if (!(await db.query("SELECT id FROM workspace WHERE id=$1 AND NOT suspended", [owner])).rows.length)
+        return res.sendStatus(403);
       await db.query("DELETE FROM feex_sessions WHERE expires<=now()", []);
+      await db.query("DELETE FROM workspace WHERE deleted_at < now()-interval '1 day'", []);
       await db.query(
-        "INSERT INTO feex_sessions(digest,owner,actor,scope,is_reviewer,expires) VALUES($1,$2,$3,$4,$5,now()+interval '1 hour')",
-        [hash(sid), owner, actor, scope, String(operator)],
+        "INSERT INTO feex_sessions(digest,owner,actor,scope,is_reviewer,expires,identity_data) VALUES($1,$2,$3,$4,$5,now()+interval '1 hour',$6)",
+        [hash(sid), owner, actor, scope, String(operator), JSON.stringify(identity)],
       );
     } else
       sessions.set(sid, {
@@ -502,11 +542,13 @@ export async function workspace(db: WorkspaceDB) {
     ) {
       const grant = (
         await db.query(
-          "SELECT owner FROM grants_feex WHERE digest=$1 AND expires>now()",
-          [hash(req.headers.authorization.slice(7))],
+          "SELECT owner FROM grants_feex JOIN workspace ON workspace.id=owner WHERE digest=$1 AND expires>now() AND NOT suspended AND account_scope=$2",
+          [hash(req.headers.authorization.slice(7)), scope],
         )
       ).rows[0];
       if (grant) {
+        await db.query("INSERT INTO api_reads(owner) VALUES($1)",[grant.owner]);
+        await db.query("DELETE FROM api_reads WHERE owner=$1 AND accessed < now()-interval '30 days'",[grant.owner]);
         res.locals.owner = grant.owner;
         return next();
       }
@@ -521,6 +563,7 @@ export async function workspace(db: WorkspaceDB) {
     else sessions.delete(res.locals.sid);
     res.clearCookie("feex", { path: "/api/v1/workspace" }).sendStatus(204);
   });
+  accountRoutes(r, db, scope, hash, ownerFor);
   r.get("/payments", async (_, res) =>
     res.json(
       expose((await load(res.locals.owner)).s).payments.filter(
@@ -553,7 +596,7 @@ export async function workspace(db: WorkspaceDB) {
       `SELECT id, kind, created, payload->'paymentEvidence' AS evidence,
               payload->>'verdict' AS verdict
        FROM activity WHERE owner=$1 AND payload->>'payment'=$2
-         AND kind IN ('pay','short','refresh','webhookRefresh','review','proposeReturn','closeDemo')
+         AND kind IN ('pay','short','refresh','webhookRefresh','review','proposeReturn','closeDemo','escalate','resolve','reconcile')
        ORDER BY created DESC, id DESC LIMIT 50`,
       [owner, payment.id],
     );
@@ -581,10 +624,12 @@ export async function workspace(db: WorkspaceDB) {
         ? {
             mode: fixture,
             payments: expose(s).payments.filter((p) => p.caseState),
+            reviewerId: res.locals.actor?.slice(0,10) ?? "Demo reviewer",
             subscriptions: [],
             notifications: [],
           }
-        : { ...expose(s), renewals: renewalSchedule(s.subscriptions) }),
+        : { ...expose(s), renewals: renewalSchedule(s.subscriptions), identity: res.locals.identity,
+            wallets: s.wallets ?? (s.wallet ? [s.wallet] : []) }),
       alerts,
       keyExpires: res.locals.operator
         ? null
@@ -595,6 +640,7 @@ export async function workspace(db: WorkspaceDB) {
             )
           ).rows[0]?.expires ?? null),
       version: v,
+      sessionTag: hash("workspace-session:" + res.locals.sid).slice(0,24),
       operator: res.locals.operator,
       approver: res.locals.approver,
     });
@@ -646,15 +692,19 @@ export async function workspace(db: WorkspaceDB) {
       parsed = cmd.safeParse(req.body);
     if (!key.success || !parsed.success) return res.sendStatus(400);
     if (
-      ["proposeReturn", "closeDemo", "review"].includes(parsed.data.action) &&
+      ["proposeReturn", "closeDemo", "review","escalate"].includes(parsed.data.action) &&
       (!parsed.data.id || Object.keys(parsed.data).length !== 2)
     )
       return res.sendStatus(400);
     const c = parsed.data,
       a = c.action;
+    if (["reconcile","markRead"].includes(a) && Object.keys(c).length!==1)
+      return res.sendStatus(400);
+    if(a!=="profile" && (c.picture!==undefined || c.avatar!==undefined || c.reminders!==undefined))
+      return res.sendStatus(400);
     if (a !== "subscribe" && c.frequency !== undefined) return res.sendStatus(400);
     if (
-      a === "reviewNote"
+      a === "reviewNote" || a === "resolve"
         ? !c.id || !c.note || Object.keys(c).length !== 3
         : c.note !== undefined
     )
@@ -663,7 +713,7 @@ export async function workspace(db: WorkspaceDB) {
       res.locals.approver
         ? a !== "closeDemo"
         : a === "closeDemo" ||
-          operator !== (a === "review" || a === "proposeReturn" || a === "reviewNote")
+          operator !== ["review","proposeReturn","reviewNote","resolve","escalate"].includes(a)
     )
       return res.sendStatus(403);
     if (locks.has(owner)) return res.sendStatus(409);
@@ -680,7 +730,7 @@ export async function workspace(db: WorkspaceDB) {
           .json({ repeat: true });
       const { s, v } = await load(owner);
       if (String(v) !== req.get("If-Match")) return res.sendStatus(409);
-      const p = s.payments.find((x) => x.id === c.id);
+      let p = s.payments.find((x) => x.id === c.id);
       const amount = c.amount || 0;
       const extra: any = {},
         audit: any = {
@@ -690,9 +740,38 @@ export async function workspace(db: WorkspaceDB) {
           approver: res.locals.approver,
         };
       const updateCard = (card: any) => applyCard(s, owner, card);
+      const clearIntent = async () => {
+        if (s.intent && !s.intent.slot && (Date.now()<s.intent.expires ||
+          (await devnetRpc("getBlockHeight",[{commitment:"finalized"}]))<=s.intent.lastValidBlockHeight))
+          fail("Finish the current Devnet request before changing wallets.");
+        delete s.intent;
+        delete s.proof;
+      };
       if (s.issuing && ["freeze", "unfreeze", "checkout"].includes(a))
         fail("Wait for card issuance");
-      if (a === "refreshCard") {
+      if (a === "profile") {
+        if (!c.name || !c.avatar || c.reminders === undefined) fail("Complete your profile.");
+        s.profile = { name:c.name, reminders:c.reminders, avatar:c.avatar, picture:c.picture };
+      } else if (a === "markRead") {
+        s.readThrough = s.notifications[0];
+      } else if (a === "switchWallet" || a === "unlinkWallet") {
+        const wallets = s.wallets ?? (s.wallet ? [s.wallet] : []);
+        if (!c.address || !wallets.includes(c.address)) fail("Wallet unavailable.");
+        if (a==="switchWallet" || s.wallet===c.address) await clearIntent();
+        if (a === "switchWallet") s.wallet = c.address;
+        else {
+          s.wallets = wallets.filter((address) => address !== c.address);
+          if (s.wallet === c.address) s.wallet = s.wallets[0];
+        }
+      } else if (a === "reconcile") {
+        if (!sandbox) fail("Sandbox only.");
+        const pending = s.payments.filter((item) =>
+          ["Processing","Provider completed · confirm card credit"].includes(item.status));
+        if (!pending.length) fail("No payments awaiting confirmation.");
+        p = pending.sort((a,b) => (a.creditCheck?.checkedAt ?? a.created).localeCompare(b.creditCheck?.checkedAt ?? b.created))[0];
+        audit.payment = p.id;
+        await refreshPayment(s,owner,p,audit);
+      } else if (a === "refreshCard") {
         if (!sandbox || !s.card) fail("Card unavailable");
         updateCard(await vibed("/cards/" + s.card));
       } else if (a === "issue") {
@@ -795,8 +874,19 @@ export async function workspace(db: WorkspaceDB) {
         }
         audit.payment = p.id;
       } else if (a === "review") {
-        if (!p?.caseState || p.caseState !== "Open") fail("Case unavailable");
+        if (!p?.caseState || !["Open","Escalated"].includes(p.caseState)) fail("Case unavailable");
         p.caseState = "Investigating";
+        p.assignee = res.locals.actor?.slice(0,10) ?? "Demo reviewer";
+        audit.payment = p.id;
+      } else if (a === "escalate" || a === "resolve") {
+        if (!p || !["Investigating","Escalated"].includes(p.caseState ?? "")) fail("Start a review first.");
+        if (a === "escalate" && p.caseState === "Escalated") fail("Already escalated.");
+        if (p.assignee && p.assignee !== (res.locals.actor?.slice(0,10) ?? "Demo reviewer"))
+          fail("Only the assigned reviewer can update this case.");
+        if (a === "resolve" && !["Failed","Short payment"].includes(p.status))
+          fail("Credit evidence is still pending.");
+        p.caseState = a === "escalate" ? "Escalated" : "Resolved";
+        if (a === "resolve") p.resolution = c.note;
         audit.payment = p.id;
       } else if (a === "reviewNote") {
         if (!p?.caseState) fail("Case unavailable");
@@ -887,8 +977,8 @@ export async function workspace(db: WorkspaceDB) {
         });
         if (!verify(null, Buffer.from(s.nonce), pk, bs58.decode(c.signature)))
           fail("Invalid signature");
-        if (s.wallet && s.wallet !== c.address && s.intent && !s.intent.slot)
-          fail("Finish the current Devnet request before changing wallets.");
+        if (s.wallet !== c.address) await clearIntent();
+        s.wallets = Array.from(new Set([...(s.wallets ?? (s.wallet ? [s.wallet] : [])), c.address]));
         s.wallet = c.address;
         delete s.nonce;
         delete s.expiry;
@@ -942,9 +1032,9 @@ export async function workspace(db: WorkspaceDB) {
       } else if (a === "key") {
         extra.key = "fx_" + token();
       }
-      if (a !== "reviewNote")
+      if (!["reviewNote","markRead","challenge"].includes(a))
         s.notifications = [
-          new Date().toISOString().slice(0, 16) +
+          new Date().toISOString() +
             " UTC — " +
             (p ? p.status + " " + (p.caseState ?? "") : a),
           ...s.notifications,
@@ -970,7 +1060,7 @@ export async function workspace(db: WorkspaceDB) {
         if (
           p &&
           (a === "review" ||
-            (a === "refresh" && p.caseState === "Credit verified"))
+            (["refresh","reconcile"].includes(a) && p.caseState === "Credit verified"))
         )
           await tx.query(
             "DELETE FROM delivery WHERE owner=$1 AND id=$2 AND kind='case'",
@@ -991,7 +1081,7 @@ export async function workspace(db: WorkspaceDB) {
             [hash(extra.key), owner],
           );
         const changed = await tx.query(
-          "UPDATE workspace SET state=$1,version=version+1 WHERE id=$2 AND version=$3 RETURNING version",
+          "UPDATE workspace SET state=$1,version=version+1 WHERE id=$2 AND version=$3 AND NOT suspended RETURNING version",
           [JSON.stringify(s), owner, String(v)],
         );
         if (!changed.rows.length) fail("Refresh before retrying");
