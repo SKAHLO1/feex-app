@@ -44,7 +44,9 @@ with tempfile.TemporaryDirectory() as temp:
                     break
                 except (ConnectionRefusedError,TimeoutError):time.sleep(.25)
             else:raise RuntimeError("API not ready")
-            assert json.loads(get("/api/v1/workspace/config")[1])==dict(firebase=True,mode="VIBED_SANDBOX",hosted=True)
+            assert json.loads(get("/api/v1/workspace/config")[1])==dict(
+                firebase=True,mode="VIBED_SANDBOX",hosted=True,
+                google=dict(apiKey="mock",projectId="mock",authDomain="mock.firebaseapp.com"))
             assert get("/api/v1/workspace/config","https://wrong.example")[0]==403
             assert get("/workspace")[0]==404
             print("PASS hosted API startup, readiness, frontend origin and API-only routing")
