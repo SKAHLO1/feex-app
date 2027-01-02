@@ -49,11 +49,16 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
    version=page.request.get(base+'state').json()['version']
    return page.request.post(base+'command',data=body,headers={'If-Match':str(version),'Idempotency-Key':key})
   r=login(keys[1],390)
+  r.get_by_label('Case status').select_option('Open')
+  r.get_by_label('Evidence outcome').select_option('No credit check')
+  see(r,'1 of 1 cases');check(r)
   payments=c.request.get(url+'/api/v1/workspace/payments').json()
   short=next(p for p in payments if p.get('caseState')=='Open')
   proposal={'action':'proposeReturn','id':short['id']}
   assert cmd(r,proposal,str(uuid.uuid4())).status==409
   click(r,'Start review');see(c,'Recovery · Investigating');check(r)
+  see(r,'No cases match these filters.')
+  click(r,'Clear filters');see(r,'Recovery · Investigating')
   click(r,'Payment evidence');see(r,'Payment quote created');see(r,'Review started')
   r.get_by_label('Add a reviewer note').fill('Compare the received and quoted amounts.')
   click(r,'Save note');see(r,'Compare the received and quoted amounts.')
@@ -101,6 +106,14 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
   assert cmd(r,{'action':'issue'},str(uuid.uuid4())).status==403
   r.close()
   click(c,'Developer');click(c,'Create key');c.wait_for_selector('output:not(:empty)')
+  c.context.grant_permissions(['clipboard-read','clipboard-write'],origin=url)
+  for shell in ('PowerShell','cURL'):
+   c.get_by_label('Terminal').select_option(label=shell)
+   click(c,'Copy request');see(c,'Request copied')
+   example=c.evaluate('navigator.clipboard.readText()')
+   assert url+'/api/v1/workspace/payments' in example and 'FEEX_READ_KEY' in example
+   assert c.inner_text('output') not in example
+  click(c,'Payments API reference');see(c,'total, received');check(c)
   headers={'Authorization':'Bearer '+c.inner_text('output')}
   endpoint=url+'/api/v1/workspace/payments'
   subprocess.run(["node","--import","tsx","tests/sdk.ts"],env={**env,"FEEX_READ_KEY":headers["Authorization"][7:],"FEEX_URL":url},check=True)
@@ -153,6 +166,14 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
   click(c,'Payments')
   assert c.get_by_text('Renewals due soon',exact=True).count()==0
   print('PASS renewal reminders, removal, calendar export and forecast')
+  click(c,'Renewals')
+  c.select_option('[name=frequency]','monthly')
+  add_renewal('Monthly plan','8',today)
+  see(c,'$82.00')
+  with c.expect_download() as dl:click(c,'Export calendar')
+  assert 'RRULE:FREQ=MONTHLY;' in dl.value.path().read_text()
+  c.reload();see(c,'Monthly plan')
+  c.get_by_role('button',name='Remove Monthly plan renewal').click();see(c,'$90.00')
   for tab in ('Payments','Cases','Renewals','Wallet','Developer'):
    click(c,tab); c.get_by_role('heading',name=tab,exact=True).wait_for()
    for width in (320,390,768,1280):
