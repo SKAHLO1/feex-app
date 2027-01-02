@@ -55,6 +55,25 @@ Use a personal, non-commercial Vercel Hobby project, one Render Free web service
 
 [Firebase Google sign-in setup](https://firebase.google.com/docs/auth/web/google-signin)
 
+## Administrator access
+
+Deploy the API first. Startup applies the additive SQL changes to the configured database. Deploy the frontend at the same revision and sign out and back in to populate the account scope and session identity. No extra storage service or background process is required.
+
+1. In Firebase Authentication, open Users and confirm the intended administrator's verified email and UID. Use a separate account from a scoped reviewer.
+2. In a trusted local Firebase Admin SDK environment authenticated for the correct project, use the [custom claims procedure](https://firebase.google.com/docs/auth/admin/custom-claims). Preserve existing claims. Never send credentials through chat or place an Admin SDK key in the frontend.
+
+   ```js
+   // auth is the authenticated Admin SDK Auth instance for the sandbox project.
+   const user = await auth.getUser(uid)
+   if (!user.emailVerified || user.customClaims?.feexReviewFor) throw Error("Check account")
+   await auth.setCustomUserClaims(uid, { ...user.customClaims, feexAdmin: true })
+   ```
+
+3. Sign out, sign back in and open **Admin**. Confirm a separate ordinary user cannot see the tab or read the admin endpoint. Test suspension and restoration only with a disposable sandbox account. Restoration requires a fresh sign-in.
+4. To remove access, repeat the claim update with `feexAdmin: false`. Existing Feex sessions cache claims for up to one hour. For immediate removal, revoke that user's Feex sessions as well.
+
+Password recovery and verification use [Firebase Auth email actions](https://firebase.google.com/docs/reference/rest/auth). Check the project templates and quotas before testing with disposable users. Deletion revokes sessions and keys before contacting Firebase. An interrupted deletion can leave a locked row with `deleting=true`. Check Firebase and the database before completing cleanup or reopening access. Successful deletion clears workspace data, retains signature replay protection and leaves an empty blocked row until a login after 24 hours. Provider and blockchain records persist.
+
 ## Free plan operation
 
 Render sleeps after 15 minutes without inbound traffic. Retries can wait until it wakes. Close signed-in tabs after testing and let Render and Neon sleep. Use **Manual Deploy** on Render after reviewing a new commit. Check usage dashboards for storage, compute, transfer and builds. Hosted webhook delivery and recovery in Neon need a live drill after setup. [Render free limits](https://render.com/docs/free) · [Neon Free limits](https://neon.com/docs/introduction/plans)
