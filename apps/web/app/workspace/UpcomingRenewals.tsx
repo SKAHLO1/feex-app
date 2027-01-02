@@ -1,4 +1,7 @@
-type Renewal = { id: string; name: string; date: string; amount: number };
+type Renewal = {
+  id: string; name: string; date: string; amount: number;
+  frequency?: "once" | "monthly" | "yearly";
+};
 
 export type RenewalSchedule = {
   today: string;
@@ -53,6 +56,9 @@ export function UpcomingRenewals({
       <div>
         <strong>{item.name}</strong>
         <small><time dateTime={item.date}>{item.date}</time></small>
+        {item.frequency && item.frequency !== "once" && (
+          <small>{item.frequency === "monthly" ? "Monthly" : "Yearly"}</small>
+        )}
         {item.date >= today && item.date <= through && (
           <span className="status attention">
             {item.date === today ? "Due today" : "Due within 7 days"}
@@ -68,7 +74,7 @@ export function UpcomingRenewals({
   return (
     <div className="panel" role="region" aria-labelledby="upcoming-renewals">
       <h3 id="upcoming-renewals">Upcoming renewals</h3>
-      <p>Dates and reminders follow UTC.</p>
+      <p>The forecast counts each service’s next renewal once. Dates follow UTC.</p>
       <dl className="renewal-forecast">
         <div><dt>Upcoming total</dt><dd>{money(upcomingTotal)}</dd></div>
         <div><dt>Balance after upcoming renewals</dt><dd>{money(forecast)}</dd></div>
