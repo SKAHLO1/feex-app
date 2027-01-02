@@ -20,6 +20,12 @@ function fold(value: string) {
   }
   return line;
 }
+function recurrence(item: Renewal) {
+  if (!item.frequency || item.frequency === "once") return [];
+  const [, month, day] = item.date.split("-").map(Number);
+  const frequency = item.frequency === "yearly" ? "YEARLY;BYMONTH=" + month : "MONTHLY";
+  return [`RRULE:FREQ=${frequency};BYMONTHDAY=${day},-1;BYSETPOS=1`];
+}
 export function renewalCalendar(items: Renewal[]) {
   const stamp = new Date()
     .toISOString()
@@ -34,6 +40,7 @@ export function renewalCalendar(items: Renewal[]) {
       "UID:" + item.id + "@feex.local",
       "DTSTAMP:" + stamp,
       "DTSTART;VALUE=DATE:" + item.date.replaceAll("-", ""),
+      ...recurrence(item),
       "SUMMARY:" +
         escapeText(item.name) +
         " renewal ($" +
