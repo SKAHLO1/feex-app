@@ -50,7 +50,7 @@ Use a personal, non-commercial Vercel Hobby project, one Render Free web service
 1. Open your existing Firebase project. Confirm the plan is **Spark**.
 2. Under **Authentication → Sign-in method**, select **Add new provider → Google**. Enable it, select the project support email, and save. Keep Email/Password enabled for existing testers.
 3. Under **Authentication → Settings → Authorized domains**, click **Add domain**. Enter the canonical Vercel hostname, such as `feex-sandbox.vercel.app`. Use the hostname alone.
-4. Deploy the Google sign-in code to Vercel. In Render, deploy the same commit, then go to **Environment** and add `FEEX_GOOGLE_SIGN_IN=true`. Save and deploy. The frontend reads its Google configuration from Render. Firebase supplies the Google OAuth setup for the default Firebase auth domain.
+4. Deploy the same commit to Vercel and Render. Firebase workspaces offer email signup and Google by default. An explicit `FEEX_GOOGLE_SIGN_IN=false` disables Google. For local testing, authorize `127.0.0.1` in Firebase as well.
 5. Open the canonical Vercel `/workspace` in a regular browser and select **Continue with Google**. Sign out, then repeat with a second Google account in a separate browser profile. Verify that each account only sees its own wallet, receipts, renewals and payments. Use only Vibed sandbox and Devnet for test activity.
 
 [Firebase Google sign-in setup](https://firebase.google.com/docs/auth/web/google-signin)
