@@ -24,6 +24,9 @@ export type PaymentEvidenceData = {
 };
 
 const eventLabels: Record<string, string> = {
+  escalate: "Case escalated",
+  resolve: "Review resolved",
+  reconcile: "Credit evidence checked",
   pay: "Payment checked after submission",
   short: "Simulated short payment",
   refresh: "Provider status checked",
