@@ -13,6 +13,15 @@ def check():
         page.goto(url, timeout=90000)  # Allow the first development compilation.
         assert page.url == url
         print("PASS local workspace loaded")
+        for width in (1280, 390):
+            page.set_viewport_size({"width":width,"height":850})
+            page.get_by_role("button",name="Continue with Google").wait_for()
+            page.get_by_role("button",name="Sign up").click()
+            page.get_by_role("button",name="Create account").wait_for()
+            assert page.locator("[name=password]").get_attribute("autocomplete")=="new-password"
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.get_by_role("button",name="Sign in",exact=True).click()
+        print("PASS Google button and signup form at desktop and mobile widths")
         email, password = json.loads(subprocess.check_output([
             "node", "--env-file=.env", "-e",
             "console.log(JSON.stringify([process.env.FEEX_TEST_EMAIL,process.env.FEEX_TEST_PASSWORD]))"
