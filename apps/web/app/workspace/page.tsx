@@ -110,6 +110,7 @@ async function call(
 const loadEvidence = (id: string): Promise<PaymentEvidenceData> =>
   call("payments/" + id + "/evidence");
 export default function Workspace() {
+  const [signup, setSignup] = useState(false);
   const [stage, setStage] = useState("");
   const [evidence, setEvidence] = useState("");
   const [config, configure] = useState<any>(),
@@ -201,53 +202,14 @@ export default function Workspace() {
     return (
       <main className="detail work gate">
         <Brand />
-        <h1>Open your workspace</h1>
-        <p>
-          {config?.firebase
-            ? "Sign in to manage your sandbox card and Devnet transfers."
-            : "Use the access code for your local test session."}
-        </p>
-        {config && state === null ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const body = Object.fromEntries(new FormData(e.currentTarget));
-              run(async () => {
-                await call("login", body);
-                await refresh();
-              });
-            }}
-          >
-            {config.firebase ? (
-              <>
-                <label>
-                  Email
-                  <input
-                    required
-                    type="email"
-                    autoComplete="username"
-                    name="email"
-                  />
-                </label>
-                <label>
-                  Password
-                  <input
-                    name="password"
-                    autoComplete="current-password"
-                    required
-                    type="password"
-                  />
-                </label>
-              </>
-            ) : (
-              <label>
-                Local access code from the server terminal
-                <input name="code" type="password" required />
-              </label>
-            )}
-            <button disabled={busy} className="cta">
-              {busy ? "Signing in…" : "Sign in"} <ActionIcon name="next" />
-            </button>
+        <h1>{signup ? "Create your Feex account" : "Open your workspace"}</h1>
+        {config?.firebase && (
+          <p>{signup ? "Use Google or your email to get started." : "Sign in to manage your sandbox card and Devnet transfers."}</p>
+        )}
+        {config && !config.firebase ? (
+          <p>Workspace sign-in requires Firebase. <a href="/demo.html">Explore the demo</a></p>
+        ) : config && state === null ? (
+          <>
             {config.google && (
               <button
                 type="button"
@@ -264,7 +226,56 @@ export default function Workspace() {
                 Continue with Google
               </button>
             )}
+          <form
+            key={signup ? "signup" : "login"}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const body = Object.fromEntries(new FormData(e.currentTarget));
+              run(async () => {
+                await call("login", signup ? { ...body, createAccount: true } : body);
+                await refresh();
+              });
+            }}
+          >
+
+                <label>
+                  Email
+                  <input
+                    required
+                    type="email"
+                    autoComplete="username"
+                    name="email"
+                  />
+                </label>
+                <label>
+                  Password
+                  <input
+                    name="password"
+                    autoComplete={signup ? "new-password" : "current-password"}
+                    minLength={signup ? 8 : 1}
+                    maxLength={256}
+                    required
+                    type="password"
+                  />
+                  {signup && <small>Use at least 8 characters.</small>}
+                </label>
+
+            <button disabled={busy} className="cta">
+              {busy ? "Please wait…" : signup ? "Create account" : "Sign in"} <ActionIcon name="next" />
+            </button>
           </form>
+          {config.firebase && (
+            <p className="auth-switch">
+              {signup ? "Already have an account?" : "New to Feex?"}{" "}
+              <button type="button" disabled={busy} onClick={() => {
+                alert("");
+                setSignup(!signup);
+              }}>
+                {signup ? "Sign in" : "Sign up"}
+              </button>
+            </p>
+          )}
+          </>
         ) : error ? (
           <button onClick={() => location.reload()}>Retry connection</button>
         ) : (
