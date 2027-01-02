@@ -115,6 +115,7 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
    assert c.inner_text('output') not in example
   click(c,'Payments API reference');see(c,'total, received');check(c)
   headers={'Authorization':'Bearer '+c.inner_text('output')}
+  click(c,'Test GET payments');see(c,'200 OK · Up to five results')
   endpoint=url+'/api/v1/workspace/payments'
   subprocess.run(["node","--import","tsx","tests/sdk.ts"],env={**env,"FEEX_READ_KEY":headers["Authorization"][7:],"FEEX_URL":url},check=True)
   agent=pw.request.new_context();assert len(agent.get(endpoint,headers=headers).json())==2
@@ -129,6 +130,12 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
   signed=json.loads(subprocess.check_output(['node','--import','tsx','tests/challenge.ts',nonce],env=env))
   assert cmd(c,{'action':'link',**signed},str(uuid.uuid4())).status==200
   assert cmd(c,{'action':'link',**signed},str(uuid.uuid4())).status==409
+  nonce2=cmd(c,{'action':'challenge'},str(uuid.uuid4())).json()['challenge']
+  signed2=json.loads(subprocess.check_output(['node','--import','tsx','tests/challenge.ts',nonce2],env=env))
+  assert cmd(c,{'action':'link',**signed2},str(uuid.uuid4())).status==200
+  assert cmd(c,{'action':'switchWallet','address':signed['address']},str(uuid.uuid4())).status==200
+  assert cmd(c,{'action':'unlinkWallet','address':signed2['address']},str(uuid.uuid4())).status==200
+  assert cmd(c,{'action':'switchWallet','address':signed2['address']},str(uuid.uuid4())).status==409
   click(c,'Wallet');see(c,'Solana Devnet');see(c,'The Devnet receiving account has not been configured yet.');check(c)
   assert cmd(c,{'action':'proof','signature':'1'*88,'amount':100},str(uuid.uuid4())).status==409
   print('PASS reviewer permissions, operation replay, challenge signature, wallet panel and unbound proof rejection')
@@ -139,6 +146,27 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
   b=pw.chromium.launch(executable_path=os.getenv('CHROME'),args=['--disable-gpu'])
   c=login(keys[0],390);see(c,'Recovery · Closed in demo');check(c)
   print('PASS persisted across restart, desktop and mobile')
+  click(c,'Profile');see(c,'Save profile')
+  c.locator('input[type=file]').set_input_files({'name':'test.png','mimeType':'image/png','buffer':c.screenshot(clip={'x':0,'y':0,'width':100,'height':100})})
+  see(c,'Remove photo')
+  c.fill('[name=name]','Test user')
+  c.select_option('[name=avatar]','purple')
+  click(c,'Save profile');see(c,'Profile saved.')
+  c.reload();see(c,'Test user')
+  assert c.locator('img.avatar').get_attribute('src').startswith('data:image/jpeg;base64,')
+  c.locator('a[href="#Notifications"]').click()
+  click(c,'Mark all as read');see(c,'0 unread')
+  c.reload();see(c,'0 unread')
+  click(c,'Overview');see(c,'No matching transactions.')
+  c.get_by_label('History source').select_option('Feex payments')
+  c.get_by_label('Status').select_option('Short payment')
+  c.get_by_role('searchbox').fill('Requested')
+  c.get_by_label('Order').select_option('Amount')
+  with c.expect_download() as dl:click(c,'Download CSV')
+  statement=dl.value.path().read_text()
+  assert 'Short payment' in statement and 'Demo funded' not in statement and '100.00' in statement
+  assert not c.locator('a[href="#Admin"]').count()
+  print('PASS profile and read state persistence, account navigation')
   from datetime import datetime, timedelta, timezone
   today=datetime.now(timezone.utc).date()
   def add_renewal(name, amount, date):
@@ -175,11 +203,21 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
   assert 'RRULE:FREQ=MONTHLY;' in dl.value.path().read_text()
   c.reload();see(c,'Monthly plan')
   c.get_by_role('button',name='Remove Monthly plan renewal').click();see(c,'$90.00')
-  for tab in ('Payments','Cases','Renewals','Wallet','Developer'):
-   click(c,tab); c.get_by_role('heading',name=tab,exact=True).wait_for()
+  for tab in ('Payments','Cases','Renewals','Wallet','Developer','Overview','Profile','Notifications'):
+   c.locator(f'a[href="#{tab}"]').first.click(); c.get_by_role('heading',name=tab,exact=True).wait_for()
    for width in (320,390,768,1280):
     c.set_viewport_size({'width':width,'height':850});check(c)
-  print('PASS all five customer tabs from 320px to 1280px')
+  print('PASS all eight customer tabs from 320px to 1280px')
+  # Isolate dashboard rendering from the Firebase claim checks in integration.test.ts.
+  admin=b.new_page(viewport={'width':320,'height':850})
+  admin.set_default_timeout(8000)
+  admin.route('**/workspace/config',lambda route:route.fulfill(json={'hosted':True,'firebase':True}))
+  admin.route('**/workspace/state',lambda route:route.fulfill(json={'identity':{'admin':True},'payments':[],'notifications':[],'version':1,'mode':'VIBED_SANDBOX'}))
+  admin.route('**/workspace/admin',lambda route:route.fulfill(json={'users':[{'id':'a'*64,'name':'Example','sessions':1,'payments':2,'self':False}],'events':[{'received_at':'2026-01-01T00:00:00Z','event_type':'payment.failed','attempts':8}]}))
+  admin.goto(url+'/workspace#Admin',wait_until='domcontentloaded')
+  see(admin,'Suspend access');see(admin,'Failed · 8 attempts');check(admin)
+  admin.close()
+  print('PASS admin dashboard rendering with test data')
   public=b.new_page()
   public.set_default_timeout(8000)
   for path in ['/','/check','/workspace','/demo.html#home']:
