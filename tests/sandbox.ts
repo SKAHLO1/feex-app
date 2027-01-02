@@ -72,6 +72,21 @@ async function main() {
     let state = await request("state");
     if (state.operator || state.mode !== "VIBED_SANDBOX") throw Error();
     console.log("PASS Firebase sign-in and customer session");
+    if (process.argv.includes("--read-only")) {
+      const sessions = await request("account/sessions");
+      const history = await request("transactions");
+      const logs = await request("developer");
+      if (!sessions.some((s: any) => s.current) || !state.identity?.email ||
+          !Array.isArray(history.data) || !Array.isArray(logs.events) ||
+          !Array.isArray(logs.reads)) throw Error();
+      console.log("PASS profile, sessions and developer activity");
+      if (state.card) {
+        console.log("PASS Vibed card history", {rows:history.data.length, stale:history.stale});
+      } else console.log("No existing card. Skipped provider read.");
+      console.log("Saved credit verdict", state.payments[0]?.creditCheck?.verdict ?? "none");
+      await fetch(url + "/logout", {method:"POST",headers:{cookie}});
+      return;
+    }
     async function act(action: string, fields: object = {}) {
       console.log("Testing " + action);
       await request("command", { action, ...fields }, state.version);
