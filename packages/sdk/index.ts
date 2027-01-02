@@ -16,19 +16,21 @@ export class Feex {
     private origin = "http://127.0.0.1:3000",
   ) {
     if (
-      !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) ||
+      !/^(?:http:\/\/127\.0\.0\.1:\d+|https:\/\/[a-z0-9-]+\.vercel\.app)$/.test(origin) ||
       !/^fx_[a-f0-9]{64}$/.test(key)
     )
-      throw Error("Invalid local SDK configuration");
+      throw Error("Expected a Feex read key and a loopback or Vercel origin");
   }
   payments = {
     list: async (): Promise<Summary[]> => {
       const r = await fetch(this.origin + "/api/v1/workspace/payments", {
         headers: { Authorization: "Bearer " + this.key },
         redirect: "error",
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(90000),
       });
       if (!r.ok) throw Error("Feex " + r.status);
+      if (!r.headers.get("content-type")?.includes("application/json"))
+        throw Error("Feex is starting. Retry in a minute.");
       return r.json();
     },
     get: async (id: string) =>
