@@ -124,6 +124,14 @@ export function DevnetTransfer({
           <>
             <strong>Linked wallet</strong>
             <p>{state.wallet}</p>
+            <details><summary>Manage linked wallets</summary>
+              <p>Select another account in your wallet extension and sign a new link request to add it.</p>
+              {(state.wallets ?? [state.wallet]).map((address:string)=><div key={address}>
+                <p>{address}</p>
+                {address!==state.wallet && <button onClick={()=>run(()=>command("switchWallet",{address}))}>Make active</button>}
+                <button onClick={()=>{ if(confirm("Unlink "+address+"?")) run(()=>command("unlinkWallet",{address})); }}>Unlink wallet</button>
+              </div>)}
+            </details>
           </>
         )}
         {!wallets.length && (
