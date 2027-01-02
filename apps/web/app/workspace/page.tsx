@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, useRef } from "react";
+import { Account, Overview, Inbox, Logs, unread } from "./Operations";
 import { DevnetTransfer } from "./DevnetTransfer";
 import "./workspace.css";
 import { Brand } from "../Brand";
@@ -32,7 +33,7 @@ function Activity({ items }: { items: string[] }) {
         return (
           <div className="event" key={i}>
             <p>{text ? activityNames[text] || text : time}</p>
-            {text && <small>{time} UTC</small>}
+            {text && <small>{time.slice(0,16).replace("T"," ")} UTC</small>}
           </div>
         );
       })}
@@ -110,6 +111,7 @@ async function call(
 const loadEvidence = (id: string): Promise<PaymentEvidenceData> =>
   call("payments/" + id + "/evidence");
 export default function Workspace() {
+  const [reset, resetSent] = useState(false);
   const [signup, setSignup] = useState(false);
   const [stage, setStage] = useState("");
   const [evidence, setEvidence] = useState("");
@@ -121,8 +123,14 @@ export default function Workspace() {
     [key, show] = useState(""),
     [value, amount] = useState("100");
   const current = useRef(false);
+  const session = useRef("");
   async function refresh() {
     const data = await call("state");
+    if (session.current && session.current !== data.sessionTag) {
+      location.reload();
+      return;
+    }
+    session.current = data.sessionTag;
     set((old: any) => (old && old.version > data.version ? old : data));
   }
   useEffect(() => {
@@ -132,7 +140,7 @@ export default function Workspace() {
     refresh().catch(() => set(null));
     const route = () =>
       select(
-        ["Payments", "Renewals", "Developer", "Wallet", "Cases"].find(
+        ["Payments", "Renewals", "Developer", "Wallet", "Cases", "Overview", "Notifications", "Profile", "Admin"].find(
           (t) => "#" + t === location.hash,
         ) || "Payments",
       );
@@ -141,7 +149,7 @@ export default function Workspace() {
     return () => window.removeEventListener("hashchange", route);
   }, []);
   useEffect(() => {
-    if (!state) return;
+    if (!state) { show(""); return; }
     const poll = () => {
       const renewalDay = state.renewals?.today;
       const dayChanged = renewalDay && renewalDay !== new Date().toISOString().slice(0, 10);
@@ -263,6 +271,14 @@ export default function Workspace() {
             <button disabled={busy} className="cta">
               {busy ? "Please wait…" : signup ? "Create account" : "Sign in"} <ActionIcon name="next" />
             </button>
+            {!signup && config.firebase && <button type="button" disabled={busy} onClick={e=>{
+              const input = e.currentTarget.form!.elements.namedItem("email") as HTMLInputElement;
+              if (input.reportValidity()) run(async()=>{
+                await call("login/reset",{email:input.value});
+                resetSent(true);
+              });
+            }}>Forgot password?</button>}
+            {reset && <p role="status">If an account exists, check your inbox for a reset link.</p>}
           </form>
           {config.firebase && (
             <p className="auth-switch">
@@ -294,6 +310,7 @@ export default function Workspace() {
     pending = state.payments.some((p: any) =>
       ["Waiting", "Processing"].includes(p.status),
     );
+  const props = {state,call,config,command,run};
   const cases = op || tab === "Cases";
   const outcome = (p: any): string => p.creditCheck?.verdict ?? "No credit check";
   const visiblePayments = cases
@@ -311,7 +328,7 @@ export default function Workspace() {
         <div>
           {(op
             ? ["Cases"]
-            : ["Payments", "Cases", "Renewals", "Wallet", "Developer"]
+            : ["Overview", "Payments", "Cases", "Renewals", "Wallet", "Developer", "Notifications", "Profile", ...(state.identity?.admin ? ["Admin"] : [])]
           ).map((t) => (
             <a
               className={op || tab === t ? "active" : ""}
@@ -319,7 +336,7 @@ export default function Workspace() {
               key={t}
               href={"#" + t}
             >
-              {t}
+              {t}{t==="Notifications" && unread(state)>0 && <span aria-hidden="true" className="unread">{unread(state)}</span>}
             </a>
           ))}
         </div>
@@ -344,10 +361,14 @@ export default function Workspace() {
           {op ? (state.approver ? "Demo approvals" : "Recovery queue") : tab}
         </h1>
         <p role="alert">{error}</p>
-        {!op && tab !== "Renewals" && state.renewals && (
+        {!op && state.profile?.reminders !== false && tab !== "Renewals" && state.renewals && (
           <RenewalReminder schedule={state.renewals} />
         )}
         <fieldset disabled={busy} aria-busy={busy}>
+          {!op && tab==="Overview" && <Overview {...props}/>}
+          {!op && tab==="Notifications" && <Inbox {...props}/>}
+          {!op && tab==="Profile" && <Account {...props}/>}
+          {!op && tab==="Admin" && (state.identity?.admin ? <Logs call={call} run={run} admin/> : <p>Administrator access required.</p>)}
           {(op || tab === "Payments" || tab === "Cases") && (
             <div
               className={
@@ -556,7 +577,21 @@ export default function Workspace() {
                             </p>
                           </>
                         )}
-                        {op && !state.approver && p.caseState === "Open" && (
+                        {p.assignee && <p>Reviewer · {p.assignee}</p>}
+                        {p.resolution && <p>Resolution · {p.resolution}</p>}
+                        {op && !state.approver && p.caseState==="Investigating" && (!p.assignee || state.reviewerId===p.assignee) && <>
+                          <button onClick={action("escalate",{id:p.id})}>Escalate case</button>
+                          {["Short payment","Failed"].includes(p.status) && <form onSubmit={e=>{
+                            e.preventDefault();
+                            const note=new FormData(e.currentTarget).get("resolution");
+                            run(()=>command("resolve",{id:p.id,note},state.version,crypto.randomUUID()));
+                          }}>
+                            <label>Customer-visible resolution<textarea name="resolution" required maxLength={800}/></label>
+                            <small>Closing a case records an outcome only. No funds move.</small>
+                            <button>Resolve case</button>
+                          </form>}
+                        </>}
+                        {op && !state.approver && ["Open","Escalated"].includes(p.caseState) && (
                           <button
                             className="cta"
                             onClick={action("review", { id: p.id })}
@@ -720,6 +755,7 @@ export default function Workspace() {
                 {key && <p>Save this key privately. It is only shown once.</p>}
               </div>
               <DeveloperGuide />
+              <Logs key={key} call={call} run={run} readKey={key}/>
             </div>
           )}
           {!op && tab === "Wallet" && (
