@@ -93,7 +93,9 @@ export function createApi(config: Config) {
       skip: (req) => req.method !== "GET",
     }),
   );
-  app.use("/api/v1/workspace/login", rateLimit({ windowMs: 60000, limit: 8 }));
+  app.use("/api/v1/workspace/login/reset", rateLimit({ windowMs: 60000, limit: 3 }));
+  app.use("/api/v1/workspace/login", rateLimit({ windowMs: 60000, limit: 8, skip: req => req.path==="/reset" }));
+  app.use("/api/v1/workspace/account/confirm", rateLimit({ windowMs: 60000, limit: 5 }));
   app.get("/api/v1/health/live", (_, res) => res.json({ status: "ok" }));
   app.get("/api/v1/health/ready", async (_, res) => {
     const ready = await config.readiness?.().catch(() => false);
