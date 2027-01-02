@@ -1,5 +1,15 @@
 # Milestone status
 
+## Sandbox workspace
+
+* **Overview** shows the saved card balance, activation and freeze status, spending from successful negative card entries, upcoming renewals and unresolved cases. Refresh the card separately from its history. Switch history sources to search and export requested Feex payments separately from actual card entries. CSV includes all matching rows returned by the selected source. Cached history carries a warning.
+* **Profile** supports a display name, a locally resized 96 px photo, fallback initials, reminder banners, linked Firebase sign-in methods, email verification, session review, remote sign-out and deletion after reauthentication. Password reset starts at sign-in. **Notifications** keeps the 20 latest workspace events and a read position.
+* **Wallet** lets a customer link multiple signed Devnet addresses, switch the active sender and unlink addresses. Wait for finality or blockhash expiry before switching. Past verified receipts stay available.
+* **Cases** lets scoped reviewers claim and escalate investigations. A reviewer can claim an escalated case. Private notes stay separate from the public resolution for failed and short payments. Resolution moves no funds. Pending completed payments require matching provider records. The signed payment worker rechecks missing credit evidence up to five attempts when awake. Overview offers a manual recheck.
+* **Developer** includes a read-only request tester, recent successful key reads and scoped payment webhook status. **Admin** lists scoped accounts after sign-in, account and session counts, payment totals and up to 50 payment events, prioritizing unprocessed events. Suspension revokes Feex sessions and read keys. See [deployment instructions](DEPLOY.md#administrator-access).
+
+These features use the existing database and providers. Hosted verification remains pending. Card numbers stay masked. Spending controls cover freezing and unfreezing. A processed webhook is a delivery state and does not establish funding.
+
 | Area | Implemented | Remaining |
 |---|---|---|
 | Web and API | Next.js homepage, React workspace, Express, TypeScript, shared responsive controls for the workspace, demo, transfer checker and homepage | Full demo parity and accessibility review |
