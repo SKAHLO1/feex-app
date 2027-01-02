@@ -3,6 +3,7 @@ import { useEffect, useState, useRef } from "react";
 import { DevnetTransfer } from "./DevnetTransfer";
 import "./workspace.css";
 import { Brand } from "../Brand";
+import { DeveloperGuide } from "./DeveloperGuide";
 import { googleSignIn } from "./googleSignIn";
 import { PaymentEvidence, type PaymentEvidenceData } from "./PaymentEvidence";
 import { RenewalReminder, UpcomingRenewals } from "./UpcomingRenewals";
@@ -109,6 +110,8 @@ async function call(
 const loadEvidence = (id: string): Promise<PaymentEvidenceData> =>
   call("payments/" + id + "/evidence");
 export default function Workspace() {
+  const [stage, setStage] = useState("");
+  const [evidence, setEvidence] = useState("");
   const [config, configure] = useState<any>(),
     [state, set] = useState<any>(),
     [error, alert] = useState(""),
@@ -271,7 +274,7 @@ export default function Workspace() {
       </main>
     );
   const op = state.operator,
-    visiblePayments = state.payments.filter((p: any) =>
+    scopedPayments = state.payments.filter((p: any) =>
       state.approver
         ? p.returnProposal
         : (!op && tab !== "Cases") || p.caseState,
@@ -280,6 +283,16 @@ export default function Workspace() {
     pending = state.payments.some((p: any) =>
       ["Waiting", "Processing"].includes(p.status),
     );
+  const cases = op || tab === "Cases";
+  const outcome = (p: any): string => p.creditCheck?.verdict ?? "No credit check";
+  const visiblePayments = cases
+    ? scopedPayments.filter((p: any) =>
+        (!stage || stage === p.caseState) && (!evidence || evidence === outcome(p)))
+    : scopedPayments;
+  const stages = new Set<string>(scopedPayments.map((p: any) => p.caseState));
+  const outcomes = new Set<string>(scopedPayments.map(outcome));
+  if (stage) stages.add(stage);
+  if (evidence) outcomes.add(evidence);
   return (
     <div className="work">
       <nav>
@@ -412,9 +425,36 @@ export default function Workspace() {
                     ? "Recovery cases"
                     : "Payment Passports"}
                 </h3>
+                {cases && (scopedPayments.length > 0 || stage || evidence) && (
+                  <div className="case-filters panel">
+                    <label>
+                      Case status
+                      <select value={stage} onChange={(event) => setStage(event.target.value)}>
+                        <option value="">All statuses</option>
+                        {[...stages].sort().map((name) => <option key={name}>{name}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      Evidence outcome
+                      <select value={evidence} onChange={(event) => setEvidence(event.target.value)}>
+                        <option value="">All outcomes</option>
+                        {[...outcomes].sort().map((name) => (
+                          <option value={name} key={name}>{name.replaceAll("_", " ").toLowerCase()}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <small role="status">{visiblePayments.length} of {scopedPayments.length} cases</small>
+                    <button type="button" disabled={!stage && !evidence} onClick={() => {
+                      setStage("");
+                      setEvidence("");
+                    }}>Clear filters</button>
+                  </div>
+                )}
                 {!visiblePayments.length && (
                   <p>
-                    {op || tab === "Cases"
+                    {cases && (stage || evidence)
+                      ? "No cases match these filters."
+                      : cases
                       ? "No cases yet."
                       : "No payments yet."}
                   </p>
@@ -596,6 +636,7 @@ export default function Workspace() {
                       name: f.get("name"),
                       amount: cents(String(f.get("amount"))),
                       date: f.get("date"),
+                      frequency: f.get("frequency"),
                     })();
                   }}
                 >
@@ -617,6 +658,15 @@ export default function Workspace() {
                     Renewal date
                     <input name="date" type="date" required />
                   </label>
+                  <label>
+                    Repeat
+                    <select name="frequency" defaultValue="once">
+                      <option value="once">One time</option>
+                      <option value="monthly">Monthly</option>
+                      <option value="yearly">Yearly</option>
+                    </select>
+                  </label>
+                  <small>Shorter months use their last day. Removing a repeat stops the whole schedule.</small>
                   <button className="cta">
                     <ActionIcon name="plus" /> Add renewal
                   </button>
@@ -658,24 +708,7 @@ export default function Workspace() {
                 <output>{key}</output>
                 {key && <p>Save this key privately. It is only shown once.</p>}
               </div>
-              <div className="panel">
-                <h3>Read payments</h3>
-                <p>
-                  Use your key in the Authorization header of a server-side
-                  request.
-                </p>
-                <pre>
-                  <code>
-                    {
-                      "GET /api/v1/workspace/payments\nAuthorization: Bearer <your-key>"
-                    }
-                  </code>
-                </pre>
-                <p>
-                  Keep keys out of browser code and URLs. Revoking a key stops
-                  new requests immediately.
-                </p>
-              </div>
+              <DeveloperGuide />
             </div>
           )}
           {!op && tab === "Wallet" && (
