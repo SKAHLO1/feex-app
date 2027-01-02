@@ -13,7 +13,6 @@ test("Firebase session and Vibed sandbox lifecycle with mocked provider response
   Object.assign(process.env, {
     FIREBASE_PROJECT_ID: "feex-test",
     FIREBASE_WEB_API_KEY: "mock",
-    FEEX_GOOGLE_SIGN_IN: "true",
     VIBED_API_KEY: "vbd_test_mock",
     VIBED_SANDBOX_ACCOUNT: "mock",
   });
@@ -62,6 +61,12 @@ test("Firebase session and Vibed sandbox lifecycle with mocked provider response
     linked = false;
   const card = "card_test_123";
   t.mock.method(global, "fetch", async (input: string, init: RequestInit) => {
+    if (input === "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=mock") {
+      assert.deepEqual(JSON.parse(String(init.body)), {
+        email: "a@example.com", password: "fixture123", returnSecureToken: true,
+      });
+      return Response.json({ idToken: "a@example.com" });
+    }
     if (
       input.startsWith(
         "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=mock",
@@ -172,7 +177,12 @@ test("Firebase session and Vibed sandbox lifecycle with mocked provider response
         }
       : {}),
   }));
-  assert.equal(await login("a@example.com"), 200);
+  assert.equal((await (await request("config")).json()).google.authDomain, "feex-test.firebaseapp.com");
+  const signup = await request("login", {
+    email: "a@example.com", password: "fixture123", createAccount: true,
+  });
+  assert.equal(signup.status, 200);
+  cookie = signup.headers.get("set-cookie")?.split(";")[0] ?? "";
   const state = async () => (await request("state")).json();
   const act = async (action: string, fields: object = {}, status = 200) => {
     const r = await request(
