@@ -43,10 +43,19 @@ export function createApi(config: Config) {
   );
   app.use((req, res, next) => {
     const nonce = randomBytes(18).toString("base64");
+    const google = req.path === "/workspace" && process.env.FIREBASE_PROJECT_ID &&
+      process.env.FEEX_GOOGLE_SIGN_IN !== "false";
+    const authDomain = google ? "https://" + process.env.FIREBASE_PROJECT_ID + ".firebaseapp.com" : "";
+    const authScripts = google ? " https://apis.google.com" : "";
+    const authSources = google
+      ? ` https://identitytoolkit.googleapis.com https://securetoken.googleapis.com ${authDomain}; frame-src ${authDomain}`
+      : "";
+    if (google) res.set("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
     const csp =
       "default-src 'self'; script-src 'self' " + devScripts + "'nonce-" +
       nonce +
-      "'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; connect-src 'self'";
+      "'" + authScripts +
+      "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; connect-src 'self'" + authSources;
     req.headers["content-security-policy"] = csp;
     res.set({
       "Content-Security-Policy": csp,
