@@ -106,6 +106,17 @@
   width: 100%;
   margin-top: 10px;
 }
+.work.gate .auth-switch {
+  text-align: center;
+}
+.work.gate .auth-switch button {
+  margin: 0;
+  padding-inline: 6px;
+  color: #174bc5;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
 .work .payment-evidence {
   margin-top: 16px;
   padding: 12px 0 0;
