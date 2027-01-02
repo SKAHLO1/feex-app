@@ -20,18 +20,7 @@ npm run build
 npm start
 ```
 
-Open http://127.0.0.1:3000/workspace using that exact hostname. Keep the terminal open. Use the local customer code printed on startup. Sessions and terminal codes change at restart. Persisted demo data remains in .feex-data. Use a new FEEX_DATA_DIR for a clean workspace. Run a single server per data directory. The homepage Open Feex button leads to the integrated workspace. Separate example links use simulated data. Use the workspace URL for all steps below.
-
-## Acceptance walkthrough
-
-1. Select Create virtual card. Freeze and unfreeze the card. Verify that funding is disabled while frozen.
-2. Enter 100 and select Get quote. The fixture requires 103 USDC. Choose Simulate payment. Check that the card balance is $100.
-3. Create another $100 quote. Choose Simulate short payment. The passport shows 102.50 USDC received, a 0.50 deficit and an open case. The balance remains $100. Download the demo journal. Its 10250 cents represent an illustrative customer payable.
-4. Open the same URL in a private window using the reviewer code. Select Start review. Verify that the customer screen shows Investigating without refreshing. In the reviewer window, select Propose return of 102.50 USDC. Both screens should show Awaiting approval. Download the case summary from either window and check that the proposed amount matches the received amount (102500000 atomic units). In a third browser profile, enter the local approver code. Select Approve simulated return. Check Closed in demo in the customer Cases tab. The journal should contain one reversal and the card balance should remain $100. All three codes appear in one developer terminal. They test role boundaries only. No transfer occurs.
-5. Add a $16 renewal in Renewals. The forecast should show $84. Remove the renewal. The forecast covers listed entries once, without automatic billing or recurrence inference.
-6. Developer generates a read-only payments key valid for an hour. The example in tests/sdk.ts reads FEEX_READ_KEY from the process environment. Revoke the key and expect an HTTP 401. Never put secrets in URLs or Git.
-7. Stop with Ctrl+C, start again and log in with the new terminal code. Check the saved case. The Wallet page requires a compatible injected Solana signer. Sign only the displayed ownership challenge. A payment is never required.
-8. /check performs a public Devnet lookup. Run node --import tsx tests/devnet.ts for an optional read-only historical USDC parser test. The remote node must retain the sample transaction. This test derives reference addresses from the record and tests amounts. It does not establish that a user paid Feex.
+Open http://127.0.0.1:3000/demo.html for simulated examples. The workspace uses Firebase for email signup, sign-in and Google. The browser test harness starts its own isolated customer, reviewer and approver sessions.
 
 ## Database option
 
@@ -53,7 +42,7 @@ This starts its own server on 3097 with a disposable database, excludes provider
 
 Copy .env.example to .env locally and uncomment only the settings needed. Restart the server. Use isolated test accounts. Never upload the populated file. No live mode.
 
-- Firebase Auth. Enable email/password on a dedicated test project, create a test user, set FIREBASE_PROJECT_ID and FIREBASE_WEB_API_KEY together. Login switches to Firebase REST password authentication plus Admin SDK token validation. The reviewer code is only available in local code mode. The approver code appears only in local simulation. Do not reuse production passwords on this local HTTP server.
+- Firebase Auth. Configure FIREBASE_PROJECT_ID and FIREBASE_WEB_API_KEY together and enable Email/Password and Google. Follow the [sign-in setup](docs/DEPLOY.md#enable-google-sign-in-on-firebase-spark).
 - Vibed. Provide a vbd_test_ key under VIBED_API_KEY and a stable VIBED_SANDBOX_ACCOUNT identifier. Use a different data directory for each provider account. This changes the workspace to online sandbox cards and the supported sandbox payment action. It disables fixture underpayments. Use Refresh provider status for processing transactions. The provider may lack an explicit card/ledger link. An uncorrelated completed payment is flagged for review. No live USDC is sent. Set VIBED_WEBHOOK_SECRET for local signed event ingestion. The loopback server is private, so external callbacks need separately authorized staging. Never expose the local server to receive callbacks.
 - Devnet. Configure DEVNET_TEST_RECIPIENT as the test USDC destination token account and DEVNET_RECIPIENT_OWNER as its owner. Link the sending wallet, prepare a new request in Wallet and review it in a compatible Wallet Standard wallet. Verify its signature after finalization. Old or unrelated transactions cannot satisfy a new request. The sender needs Devnet USDC and test SOL. The first transfer can initialize the receiving wallet’s canonical USDC account with the sender’s wallet approval. Transfer evidence is independent of Vibed. On networks requiring a trusted HTTPS proxy, set HTTPS_PROXY and FEEX_TRUST_PROXY=true explicitly. This delegates DNS resolution to that proxy while preserving HTTPS validation. Direct mode uses vetted public IPv4 addresses.
 - Notifications. Default delivery polls the embedded database. Optional FEEX_REDIS_PORT enables BullMQ on loopback for the same delivery rows. Configure all four SMTP settings only with an authorized test inbox for generic alerts over implicit TLS on 465. Keep them unset to avoid sending email. Delivery retries may duplicate mail.
