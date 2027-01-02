@@ -93,6 +93,7 @@ const cmd = z.strictObject({
   name: z.string().trim().min(1).max(60).optional(),
   note: z.string().trim().min(1).max(800).optional(),
   date: z.iso.date().optional(),
+  frequency: z.enum(["once", "monthly", "yearly"]).optional(),
   address: z.string().max(48).optional(),
   signature: z.string().max(88).optional(),
 });
@@ -634,6 +635,7 @@ export async function workspace(db: WorkspaceDB) {
       return res.sendStatus(400);
     const c = parsed.data,
       a = c.action;
+    if (a !== "subscribe" && c.frequency !== undefined) return res.sendStatus(400);
     if (
       a === "reviewNote"
         ? !c.id || !c.note || Object.keys(c).length !== 3
@@ -834,6 +836,7 @@ export async function workspace(db: WorkspaceDB) {
           id: randomUUID(),
           name: c.name,
           date: c.date,
+          frequency: c.frequency ?? "once",
           amount,
         });
       } else if (a === "remove") {
@@ -930,7 +933,7 @@ export async function workspace(db: WorkspaceDB) {
           ...s.notifications,
         ].slice(0, 20);
       await db.transaction(async (tx: DB) => {
-        if (a === "subscribe") {
+        if (a === "subscribe" && (!c.frequency || c.frequency === "once")) {
           const sub = s.subscriptions.at(-1)!;
           await tx.query(
             "INSERT INTO delivery(id,owner,kind,due) VALUES ($1,$2,'renewal',$3::date-interval '1 day')",
