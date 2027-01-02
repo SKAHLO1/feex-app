@@ -4,6 +4,7 @@ from pathlib import Path
 with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
  env={k:v for k,v in os.environ.items() if not k.startswith(('FEEX','VIBED','FIREBASE','DATABASE','REDIS','SMTP'))}
  env.update(FEEX_DATA_DIR=str(Path(d)/'db'),PORT='3097')
+ env.update(NODE_ENV='test',FEEX_TEST_ROLES='true')
  if os.getenv("TEST_REDIS_PORT"):env["FEEX_REDIS_PORT"]=os.environ["TEST_REDIS_PORT"]
  url='http://127.0.0.1:3097'
  def boot():
@@ -18,9 +19,8 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
   p=b.new_page(viewport={'width':w,'height':840})
   p.set_default_timeout(15000)
   p.on('pageerror',lambda e:print('page error',e))
-  p.goto(url+'/workspace',wait_until='networkidle')
-  p.fill('[name=code]',code)
-  click(p,'Sign in')
+  assert p.request.post(url+'/api/v1/workspace/login',data={'code':code}).status==200
+  p.goto(url+'/workspace',wait_until='domcontentloaded')
   return p
  def click(p,t): p.get_by_text(t,exact=True).first.click()
  def see(p,t): p.get_by_text(t,exact=True).first.wait_for()
@@ -132,7 +132,8 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
   click(c,'Wallet');see(c,'Solana Devnet');see(c,'The Devnet receiving account has not been configured yet.');check(c)
   assert cmd(c,{'action':'proof','signature':'1'*88,'amount':100},str(uuid.uuid4())).status==409
   print('PASS reviewer permissions, operation replay, challenge signature, wallet panel and unbound proof rejection')
-  click(c,'Sign out');see(c,'Sign in')
+  click(c,'Sign out');see(c,'Explore the demo')
+  assert c.locator('[name=code]').count()==0
   b.close();proc.terminate();proc.wait(timeout=10)
   keys=boot()
   b=pw.chromium.launch(executable_path=os.getenv('CHROME'),args=['--disable-gpu'])
