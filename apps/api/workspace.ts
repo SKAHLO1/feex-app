@@ -36,7 +36,9 @@ const loginCode = token().slice(0, 16),
 const firebase = !!env.FIREBASE_PROJECT_ID;
 if (firebase !== !!env.FIREBASE_WEB_API_KEY || env.FIREBASE_AUTH_EMULATOR_HOST)
   throw Error("Check Firebase configuration");
-const googleSignIn = firebase && env.FEEX_GOOGLE_SIGN_IN === "true";
+const googleSignIn = firebase && env.FEEX_GOOGLE_SIGN_IN !== "false";
+const fixtureLogin = !firebase && !sandbox && !env.FEEX_PUBLIC_ORIGIN &&
+  env.NODE_ENV === "test" && env.FEEX_TEST_ROLES === "true";
 type Payment = {
   id: string;
   requested: number;
@@ -313,7 +315,7 @@ export async function workspace(db: WorkspaceDB) {
         until: new Date(row.expires).getTime(),
       };
   };
-  if (!firebase)
+  if (fixtureLogin)
     console.log(
       "Local customer code:",
       loginCode,
@@ -345,7 +347,7 @@ export async function workspace(db: WorkspaceDB) {
       firebase,
       mode: fixture,
       hosted: !!env.FEEX_PUBLIC_ORIGIN,
-      ...(googleSignIn && env.FEEX_PUBLIC_ORIGIN
+      ...(googleSignIn
         ? {
             google: {
               apiKey: env.FIREBASE_WEB_API_KEY,
@@ -366,6 +368,7 @@ export async function workspace(db: WorkspaceDB) {
         z.strictObject({
           email: z.email(),
           password: z.string().min(1).max(256),
+          createAccount: z.literal(true).optional(),
         }),
         z.strictObject({ googleIdToken: z.string().min(1).max(3900) }),
       ]).safeParse(req.body);
@@ -377,9 +380,12 @@ export async function workspace(db: WorkspaceDB) {
         if (!googleSignIn) return res.sendStatus(403);
         idToken = credentials.googleIdToken;
       } else {
-        const { email, password } = credentials;
+        const { email, password, createAccount } = credentials;
+        if (createAccount && password.length < 8)
+          return res.status(400).json({ message: "Use at least 8 characters for your password." });
+        const operation = createAccount ? "signUp" : "signInWithPassword";
         const resp = await fetch(
-          "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" +
+          "https://identitytoolkit.googleapis.com/v1/accounts:" + operation + "?key=" +
             encodeURIComponent(env.FIREBASE_WEB_API_KEY!),
           {
             method: "POST",
@@ -389,7 +395,17 @@ export async function workspace(db: WorkspaceDB) {
             signal: AbortSignal.timeout(10000),
           },
         );
-        if (!resp.ok) return res.sendStatus(401);
+        if (!resp.ok) {
+          const reason = (await resp.json().catch(() => null))?.error?.message;
+          if (reason === "TOO_MANY_ATTEMPTS_TRY_LATER") return res.sendStatus(429);
+          if (createAccount)
+            return res.status(400).json({
+              message: reason?.startsWith("WEAK_PASSWORD") || reason === "PASSWORD_DOES_NOT_MEET_REQUIREMENTS"
+                ? "Choose a stronger password and try again."
+                : "Couldn’t create your account. Check your details or sign in if you already have an account.",
+            });
+          return res.status(401).json({ message: "Check your email and password and try again." });
+        }
         idToken = (await resp.json()).idToken;
       }
       const { getAuth } = await import("firebase-admin/auth"),
@@ -428,7 +444,8 @@ export async function workspace(db: WorkspaceDB) {
           return res.sendStatus(403);
       } else owner = actor;
     } else {
-      approver = !sandbox && req.body?.code === approvalCode;
+      if (!fixtureLogin) return res.sendStatus(403);
+      approver = req.body?.code === approvalCode;
       operator = approver || req.body?.code === opsCode;
       if (!operator && req.body?.code !== loginCode) return res.sendStatus(401);
     }
